@@ -1619,6 +1619,9 @@ def _extract_command_argument_paths(command: str, cwd: str | None = None) -> lis
         elif _PYTHON_NAME.match(cmd_name):
             invocation = _python_invocation(args)
             if invocation:
+                if invocation.startswith("<script:"):
+                    script = invocation[len("<script:") : -1]
+                    invocation = f"<script:{resolve(script)}>"
                 results.append((cmd_name, invocation))
 
     return results

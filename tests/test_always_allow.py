@@ -41,6 +41,18 @@ async def test_always_on_a_script_saves_the_interpreter_and_resolved_path(workdi
 
 
 @pytest.mark.asyncio
+async def test_always_on_a_script_after_cd_saves_path_from_effective_directory(workdir):
+    project = workdir / "project"
+    project.mkdir()
+    (project / "hello.py").write_text("print('ok')\n")
+    tools = _tools(workdir)
+
+    _, entry = await _question_and_entry(tools, "cd project && python3 hello.py")
+
+    assert entry == f"python3 {project / 'hello.py'}"
+
+
+@pytest.mark.asyncio
 async def test_saved_script_entry_runs_it_non_interactively(workdir):
     tools = _tools(workdir)
     _, entry = await _question_and_entry(tools, "python3 tools/hello.py")
