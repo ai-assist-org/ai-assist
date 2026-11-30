@@ -22,7 +22,7 @@ dependencies = [
     "trafilatura>=2.0.0",
     "restrictedpython>=8.1",
     "jsonschema>=4.26.0",
-    "graphql-core>=3.2.6,<3.3",
+    "graphql-core>=3.3.2,<3.4",
 ]
 
 [project.optional-dependencies]
