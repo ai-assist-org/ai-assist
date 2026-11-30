@@ -34,7 +34,7 @@ eval = [
 ]
 docs = [
     "mkdocs-material>=9.8.2",
-    "pymdown-extensions>=13.1",
+    "pymdown-extensions>=13.1.2",
 ]
 dev = [
     "pytest>=9.2.0",
