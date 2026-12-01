@@ -323,6 +323,8 @@ def test_child_runs_without_a_wrapper():
     assert mod.HARNESS[2] == "-c"
     assert 'sysconfig.get_paths()["purelib"]' in mod.HARNESS[3]
     assert 'sysconfig.get_paths()["platlib"]' in mod.HARNESS[3]
+    assert "sys.path.append(p)" in mod.HARNESS[3]
+    assert "sys.path[:0]" not in mod.HARNESS[3]
     assert "ai_assist.transform_harness" in mod.HARNESS[3]
 
 

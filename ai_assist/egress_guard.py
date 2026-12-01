@@ -155,6 +155,8 @@ def _scan_pack(pack: bytes, diagnostics: dict[str, object] | None = None) -> str
 def _git_pack_payload(body: bytes) -> bytes | None:
     """Find a Git pack after the pkt-line sections of a receive-pack request."""
     pos = 0
+    saw_packet = False
+    saw_flush = False
     while pos + 4 <= len(body):
         if body[pos : pos + 4] == b"PACK":
             return body[pos:]
@@ -164,13 +166,16 @@ def _git_pack_payload(body: bytes) -> bytes | None:
             return None
         pos += 4
         if size == 0:
+            saw_flush = True
             continue
         if size in (1, 2):
+            saw_packet = True
             continue
         if size < 4 or pos + size - 4 > len(body):
             return None
+        saw_packet = True
         pos += size - 4
-    return None
+    return b"" if saw_packet and saw_flush and pos == len(body) else None
 
 
 def git_pack_diagnostics(body: bytes) -> dict[str, object]:
@@ -188,7 +193,19 @@ def git_pack_diagnostics(body: bytes) -> dict[str, object]:
         else False
     )
     scan_details: dict[str, object] = {}
-    scan_result = _scan_pack(pack, scan_details)
+    try:
+        scan_result = _scan_pack(pack, scan_details)
+    except Exception as exc:  # noqa: BLE001 - diagnostics must never break refusal handling
+        return {
+            "pack_found": True,
+            "pack_size": len(pack),
+            "pack_version": version,
+            "object_count": object_count,
+            "checksum_valid": checksum_valid,
+            "scan_status": "not-inspected",
+            "diagnostics_error": type(exc).__name__,
+            **scan_details,
+        }
     return {
         "pack_found": True,
         "pack_size": len(pack),
@@ -221,7 +238,7 @@ def _decode(body: bytes, encoding: str) -> bytes:
     return body
 
 
-def inspect_body(
+def inspect_body(  # noqa: PLR0911
     profile: str, body: bytes, encoding: str = "", git_push: bool = False, media_type: str = ""
 ) -> str | None:
     if profile not in PROFILES or len(body) > LIMIT:
@@ -238,7 +255,11 @@ def inspect_body(
             return rule
         if git_push:
             pack = _git_pack_payload(body)
-            return _scan_pack(pack) if pack else "not-inspected"
+            if pack is None:
+                return "not-inspected"
+            if pack == b"":
+                return None
+            return _scan_pack(pack)
         if body and (media_type.endswith(("json", "+json")) or body.lstrip().startswith((b"{", b"["))):
             normalized = json.dumps(json.loads(body), ensure_ascii=False).encode()
             return _scan(normalized, profile)
