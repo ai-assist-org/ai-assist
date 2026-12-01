@@ -74,14 +74,19 @@ def _apply_delta(base: bytes, delta: bytes, budget: int) -> bytes:
     return bytes(result)
 
 
-def _scan_pack(pack: bytes) -> str | None:
+def _scan_pack(pack: bytes, diagnostics: dict[str, object] | None = None) -> str | None:  # noqa: PLR0911
+    def reject(reason: str) -> str:
+        if diagnostics is not None:
+            diagnostics["scan_reason"] = reason
+        return "not-inspected"
+
     end = len(pack) - 20
     if (
         pack[:4] != b"PACK"
         or int.from_bytes(pack[4:8]) not in (2, 3)
         or hashlib.sha1(pack[:end], usedforsecurity=False).digest() != pack[end:]
     ):
-        return "not-inspected"
+        return reject("header-or-checksum")
     offsets: dict[int, tuple[int, bytes]] = {}
     refs: dict[bytes, tuple[int, bytes]] = {}
     pos, budget = 12, LIMIT
@@ -100,7 +105,7 @@ def _scan_pack(pack: bytes) -> str | None:
             size |= (byte & 0x7F) << shift
             shift += 7
             if shift > 32:
-                return "not-inspected"
+                return reject("object-size-varint")
         base = None
         if kind == 6:
             byte = pack[pos]
@@ -111,23 +116,29 @@ def _scan_pack(pack: bytes) -> str | None:
                 pos += 1
                 distance = ((distance + 1) << 7) | (byte & 0x7F)
                 if distance > start:
-                    return "not-inspected"
+                    return reject("ofs-delta-distance")
             base = offsets.get(start - distance)
         elif kind == 7:
             base = refs.get(pack[pos : pos + 20])
             pos += 20
-        if size > budget or kind not in (1, 2, 3, 4) and base is None:
-            return "not-inspected"
+        if size > budget:
+            if diagnostics is not None:
+                diagnostics.update({"object_kind": kind, "object_size": size, "budget": budget})
+            return reject("object-size-limit")
+        if kind not in (1, 2, 3, 4) and base is None:
+            if diagnostics is not None:
+                diagnostics.update({"object_kind": kind, "object_size": size, "delta_base_found": False})
+            return reject("unresolved-delta")
         stream = zlib.decompressobj()
         obj = bytearray()
         while pos < end and not stream.eof:
             chunk = pack[pos : min(end, pos + 65536)]
             obj.extend(stream.decompress(chunk, size - len(obj) + 1))
             if len(obj) > size:
-                return "not-inspected"
+                return reject("object-decompression-overflow")
             pos += len(chunk) - len(stream.unused_data)
         if not stream.eof or len(obj) != size:
-            return "not-inspected"
+            return reject("object-decompression-incomplete")
         content = bytes(obj)
         if base is not None:
             kind, source = base
@@ -138,7 +149,55 @@ def _scan_pack(pack: bytes) -> str | None:
         header = (b"", b"commit", b"tree", b"blob", b"tag")[kind] + b" " + str(len(content)).encode() + b"\0"
         ref = hashlib.sha1(header + content, usedforsecurity=False).digest()
         refs[ref] = offsets[start] = (kind, content)
-    return "not-inspected" if pos != end else None
+    return reject("trailing-pack-data") if pos != end else None
+
+
+def _git_pack_payload(body: bytes) -> bytes | None:
+    """Find a Git pack after the pkt-line sections of a receive-pack request."""
+    pos = 0
+    while pos + 4 <= len(body):
+        if body[pos : pos + 4] == b"PACK":
+            return body[pos:]
+        try:
+            size = int(body[pos : pos + 4], 16)
+        except ValueError:
+            return None
+        pos += 4
+        if size == 0:
+            continue
+        if size in (1, 2):
+            continue
+        if size < 4 or pos + size - 4 > len(body):
+            return None
+        pos += size - 4
+    return None
+
+
+def git_pack_diagnostics(body: bytes) -> dict[str, object]:
+    """Return structural, payload-free diagnostics for a Git receive-pack body."""
+    pack = _git_pack_payload(body)
+    if pack is None:
+        return {"pack_found": False}
+    end = len(pack) - 20
+    header_valid = len(pack) >= 32 and pack[:4] == b"PACK"
+    version = int.from_bytes(pack[4:8], "big") if header_valid else None
+    object_count = int.from_bytes(pack[8:12], "big") if header_valid else None
+    checksum_valid = (
+        header_valid and hashlib.sha1(pack[:end], usedforsecurity=False).digest() == pack[end:]
+        if len(pack) >= 32
+        else False
+    )
+    scan_details: dict[str, object] = {}
+    scan_result = _scan_pack(pack, scan_details)
+    return {
+        "pack_found": True,
+        "pack_size": len(pack),
+        "pack_version": version,
+        "object_count": object_count,
+        "checksum_valid": checksum_valid,
+        "scan_status": "accepted" if scan_result is None else scan_result,
+        **scan_details,
+    }
 
 
 def _decode(body: bytes, encoding: str) -> bytes:
@@ -178,13 +237,8 @@ def inspect_body(
         if rule := _scan(body, profile):
             return rule
         if git_push:
-            pos = 0
-            while body[pos : pos + 4] != b"0000":
-                size = int(body[pos : pos + 4], 16)
-                if size < 5 or pos + size > len(body):
-                    return "not-inspected"
-                pos += size
-            return _scan_pack(body[pos + 4 :]) if body[pos + 4 :] else None
+            pack = _git_pack_payload(body)
+            return _scan_pack(pack) if pack else "not-inspected"
         if body and (media_type.endswith(("json", "+json")) or body.lstrip().startswith((b"{", b"["))):
             normalized = json.dumps(json.loads(body), ensure_ascii=False).encode()
             return _scan(normalized, profile)
@@ -207,7 +261,7 @@ def git_rejection(rule: str, body: bytes) -> bytes | None:
         return f"{len(data) + 4:04x}".encode() + data
 
     advice = (
-        "send a self-contained pack with git push --no-thin so the proxy can inspect it"
+        "send a self-contained pack with git -c pack.window=0 -c pack.depth=0 push --no-thin so the proxy can inspect it"
         if rule == "not-inspected"
         else "remove the restricted content and amend the commit before pushing"
     )

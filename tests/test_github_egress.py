@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from ai_assist.github_egress import github_request_allowed
+from ai_assist.github_egress import github_request_allowed, github_request_diagnostics
 
 
 @pytest.mark.parametrize(
@@ -68,3 +68,32 @@ def test_git_transport_and_web_writes():
     assert not github_request_allowed(
         "api.github.com", "GET", "/repos/o/r", ((b"X-HTTP-Method-Override", b"PUT"),), "", b""
     )
+
+
+def test_git_request_diagnostics_redact_request_path_and_body():
+    result = github_request_diagnostics(
+        "github.com",
+        "POST",
+        "/internal-team/private-repo.git/git-receive-pack?service=git-receive-pack",
+        headers=((b"Content-Length", b"123"), (b"Transfer-Encoding", b"chunked")),
+        media_type="application/x-git-receive-pack-request",
+        body_available=False,
+        body_size=None,
+        has_trailers=True,
+    )
+
+    assert result == {
+        "method": "POST",
+        "path_segments": 3,
+        "path_endpoint": "git-receive-pack",
+        "has_query": True,
+        "media_type": "application/x-git-receive-pack-request",
+        "content_length": "123",
+        "transfer_encoding": "chunked",
+        "content_encoding": "",
+        "body_available": False,
+        "body_size": None,
+        "has_trailers": True,
+    }
+    assert "internal-team" not in str(result)
+    assert "private-repo" not in str(result)
