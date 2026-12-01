@@ -1,4 +1,4 @@
-"""internal__search_in_file and internal__list_directory: the grep / ls forms they replace."""
+"""Filesystem discovery tools that replace grep, ls and find shell forms."""
 
 import os
 import re
@@ -130,6 +130,10 @@ async def listing(tools, **args):
     return await tools.execute_tool("list_directory", args)
 
 
+async def path_stat(tools, **args):
+    return await tools.execute_tool("path_stat", args)
+
+
 async def test_listing_shows_hidden_files(tools, tree):  # ls -a (already the case)
     out = await listing(tools, path=str(tree / "src"))
     assert ".git/" in out
@@ -165,6 +169,72 @@ async def test_sort_by_size(tools, tree):  # ls -S
 async def test_invalid_sort(tools, tree):
     out = await listing(tools, path=str(tree), sort="random")
     assert out.startswith("Error") and "name, time, size" in out
+
+
+async def test_recursive_listing_respects_depth_and_returns_relative_paths(tools, tree):
+    nested = tree / "src" / "nested"
+    deeper = nested / "deeper"
+    deeper.mkdir(parents=True)
+    (nested / "near.py").write_text("near")
+    (deeper / "far.py").write_text("far")
+
+    out = await listing(tools, path=str(tree / "src"), pattern="*.py", recursive=True, max_depth=1)
+
+    assert "nested/near.py" in out
+    assert "nested/deeper/far.py" not in out
+
+
+async def test_recursive_listing_caps_results_during_walk(tools, tree):
+    nested = tree / "src" / "nested"
+    nested.mkdir()
+    for name in ("a.py", "b.py", "c.py"):
+        (nested / name).write_text(name)
+
+    out = await listing(tools, path=str(tree / "src"), pattern="*.py", recursive=True, max_results=2)
+
+    assert len(names(out)) == 2
+    assert "limited to 2 results" in out
+
+
+async def test_recursive_listing_does_not_descend_hidden_or_external_symlink_directories(tools, tree, tmp_path_factory):
+    hidden = tree / "src" / ".cache"
+    hidden.mkdir()
+    (hidden / "hidden.py").write_text("hidden")
+    outside = tmp_path_factory.mktemp("outside-list")
+    (outside / "secret.py").write_text("secret")
+    os.symlink(outside, tree / "src" / "external")
+
+    out = await listing(tools, path=str(tree / "src"), pattern="*.py", recursive=True)
+
+    assert "hidden.py" not in out
+    assert "secret.py" not in out
+
+
+async def test_path_stat_reports_files_directories_and_missing_paths(tools, tree):
+    out = await path_stat(
+        tools,
+        paths=[str(tree / "app.log"), str(tree / "src"), str(tree / "missing")],
+    )
+
+    assert f"[FILE] {tree / 'app.log'}" in out
+    assert f"[DIR] {tree / 'src'}" in out
+    assert f"[MISSING] {tree / 'missing'}" in out
+
+
+async def test_path_stat_expands_globs_with_a_result_cap(tools, tree):
+    out = await path_stat(tools, paths=[str(tree / "src" / "*.py")], glob=True, max_results=1)
+
+    assert out.count("[FILE]") == 1
+    assert "limited to 1 result" in out
+
+
+async def test_path_stat_rejects_paths_outside_the_allowlist(tools, tmp_path_factory):
+    outside = tmp_path_factory.mktemp("outside-stat") / "file.txt"
+    outside.write_text("secret")
+
+    out = await path_stat(tools, paths=[str(outside)])
+
+    assert out.startswith("Error:") and "outside allowed directories" in out
 
 
 async def test_directory_with_no_searchable_file(tools, tree):

@@ -5,7 +5,7 @@ import re
 import pytest
 
 from ai_assist.config import AiAssistConfig
-from ai_assist.filesystem_tools import FilesystemTools
+from ai_assist.filesystem_tools import FilesystemTools, _has_inline_transform
 
 
 @pytest.fixture
@@ -13,7 +13,7 @@ def tools(tmp_path, monkeypatch, isolate_config_dir):
     monkeypatch.chdir(tmp_path)
     config = AiAssistConfig(
         anthropic_api_key="test",
-        allowed_commands=["seq", "cat", "head", "printf", "tail"],
+        allowed_commands=["seq", "cat", "head", "printf", "tail", "python3", "awk"],
         allowed_paths=[str(tmp_path)],
     )
     return FilesystemTools(config, load_user_config=False)
@@ -88,8 +88,29 @@ async def test_successful_pipeline_has_no_warning_and_no_marker(tools):
     result = await run(tools, "seq 1 3 | head -2 # comment")
     assert stdout_lines(result) == ["1", "2"]
     assert "Warning" not in result
+    assert "Hint: use max_output_lines" in result
     assert "PIPESTATUS" not in result and "__ai_assist" not in result
     assert result.startswith("Command: seq 1 3 | head -2 # comment\n")
+
+
+async def test_output_reducer_hint_is_emitted_only_once_per_session(tools):
+    await run(tools, "seq 1 3 | head -2")
+    result = await run(tools, "seq 1 3 | tail -2")
+    assert "Hint: use max_output_lines" not in result
+
+
+async def test_inline_transform_hint_is_emitted_only_once_per_session(tools):
+    tools.awl_authorized_commands = {"awk"}
+    first = await run(tools, "printf 'a b\\n' | awk '{print $1}'")
+    second = await run(tools, "printf 'c d\\n' | awk '{print $2}'")
+
+    assert "Hint: use internal__transform" in first
+    assert "Hint: use internal__transform" not in second
+
+
+@pytest.mark.parametrize("command", ["python3 -c 'print(1)'", "python3 - <<'PY'\nprint(1)\nPY"])
+def test_inline_transform_detects_python_snippets(command):
+    assert _has_inline_transform(command)
 
 
 async def test_command_without_pipe_is_unchanged(tools):
