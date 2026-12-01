@@ -5,15 +5,14 @@ import json
 import os
 import re
 import socket
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import unquote
 
-from mitmproxy import http, options
-from mitmproxy.tools.dump import DumpMaster
-
 from audit_writer import append_line
 from egress_guard import LIMIT, PROFILES, git_pack_diagnostics, git_rejection, inspect_body, inspect_metadata
+from mitmproxy import http, options
+from mitmproxy.tools.dump import DumpMaster
 
 
 class Guard:
@@ -66,7 +65,7 @@ class Guard:
         ):
             destination = "<redacted>"
         record = {
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "timestamp": datetime.now(UTC).isoformat(),
             "source": self.source(client),
             "source_ip": client.peername[0],
             "destination": destination,
@@ -124,7 +123,11 @@ class Guard:
             flow.response = http.Response.make(403, json.dumps(body), {"Content-Type": "application/json"})
         else:
             flow.response = http.Response.make(403, message, {"Content-Type": "text/plain"})
-        self.record(flow.client_conn, flow.request.host, rule, self.request_diagnostics(flow, media_type))
+        try:
+            diagnostics = self.request_diagnostics(flow, media_type)
+        except Exception as exc:  # noqa: BLE001 - diagnostics must never break a refusal
+            diagnostics = {"diagnostics_error": type(exc).__name__}
+        self.record(flow.client_conn, flow.request.host, rule, diagnostics)
 
     def http_connect(self, flow):
         host = flow.request.host.lower()

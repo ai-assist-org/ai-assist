@@ -996,8 +996,9 @@ Search priority: Tavily > Brave > Exa > Perplexity > SearXNG > DuckDuckGo. Fetch
 - `edit_file` - Surgical string replacement in files (exact match, must be unique)
 - `search_in_file` - Regex search in a file or a directory tree (ignore case, invert, count, only matching, matching files, context lines)
 - `create_directory` - Create directories
-- `list_directory` - List directory contents (long format, sort by time or size, limit)
-- `execute_command` - Execute bash commands; output limits (`max_output_lines`, `from_end`, `max_line_chars`) replace `| head`, `| tail` and `| cut` without hiding the exit code, and a pipeline whose last command succeeds while an earlier one failed is reported
+- `list_directory` - List directory contents or recursively find names (long format, sorting, depth and result limits)
+- `path_stat` - Check exact paths or globs for existence, type and size
+- `execute_command` - Execute bash commands; output limits (`max_output_lines`, `from_end`, `max_line_chars`) replace `| head`, `| tail` and `| cut` without hiding the exit code, one-time hints steer output reduction and inline data transforms to native tools, and a pipeline whose last command succeeds while an earlier one failed is reported
 
 ### MCP Server Tools
 

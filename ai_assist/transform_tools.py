@@ -22,8 +22,10 @@ logger = logging.getLogger(__name__)
 
 INPUT_CAP = 50 * 1024 * 1024
 _HARNESS_BOOTSTRAP = (
-    "import runpy, sys, sysconfig; "
-    'sys.path[:0] = [sysconfig.get_paths()["purelib"], sysconfig.get_paths()["platlib"]]; '
+    "import runpy, sys, sysconfig\n"
+    'for p in (sysconfig.get_paths()["purelib"], sysconfig.get_paths()["platlib"]):\n'
+    "    if p not in sys.path:\n"
+    "        sys.path.append(p)\n"
     'runpy.run_module("ai_assist.transform_harness", run_name="__main__")'
 )
 HARNESS = [sys.executable, "-I", "-c", _HARNESS_BOOTSTRAP]

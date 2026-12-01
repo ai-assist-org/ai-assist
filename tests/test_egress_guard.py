@@ -77,10 +77,27 @@ def test_pack_scans_git_protocol_v2_push_framing() -> None:
     assert inspect_body("full_dlp", body, git_push=True) == "internal-ticket"
 
 
+def test_delete_only_git_push_does_not_require_a_pack() -> None:
+    command = b"0" * 40 + b" " + b"0" * 40 + b" refs/heads/old-branch\0report-status\n"
+    body = f"{len(command) + 4:04x}".encode() + command + b"0000"
+
+    assert inspect_body("full_dlp", body, git_push=True) is None
+
+
 def test_git_pack_diagnostics_are_structural_only() -> None:
     body = b"0000not-a-pack"
 
     assert git_pack_diagnostics(body) == {"pack_found": False}
+
+
+def test_git_pack_diagnostics_reports_corrupt_object_without_raising() -> None:
+    pack = b"PACK" + (2).to_bytes(4) + (1).to_bytes(4) + bytes([0x33]) + b"not-zlib"
+    pack += hashlib.sha1(pack, usedforsecurity=False).digest()
+
+    result = git_pack_diagnostics(b"0000" + pack)
+
+    assert result["scan_status"] == "not-inspected"
+    assert result["diagnostics_error"] == "error"
 
 
 @pytest.mark.asyncio

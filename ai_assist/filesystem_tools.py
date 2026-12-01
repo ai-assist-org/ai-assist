@@ -1128,6 +1128,41 @@ def _has_pipe(command: str) -> bool:
         return "|" in command
 
 
+def _has_output_reducer(command: str) -> bool:
+    """Whether a pipeline uses head, tail or cut only to reduce displayed output."""
+    lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
+    lexer.whitespace_split = True
+    try:
+        tokens = list(lexer)
+    except ValueError:
+        logger.exception("Could not parse command while checking for an output reducer")
+        return False
+    return any(
+        token == "|" and index + 1 < len(tokens) and Path(tokens[index + 1]).name in {"head", "tail", "cut"}
+        for index, token in enumerate(tokens)
+    )
+
+
+def _has_inline_transform(command: str) -> bool:
+    """Whether a command embeds a transform better handled by a data tool."""
+    lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
+    lexer.whitespace_split = True
+    try:
+        tokens = list(lexer)
+    except ValueError:
+        logger.exception("Could not parse command while checking for an inline transform")
+        return False
+    for index, token in enumerate(tokens):
+        name = Path(token).name
+        if name in {"awk", "gawk", "nawk"}:
+            return True
+        if re.fullmatch(r"python\d*(?:\.\d+)?", name) and any(
+            argument in {"-c", "<<"} for argument in tokens[index + 1 :]
+        ):
+            return True
+    return False
+
+
 def _pipeline_warning(stderr: str) -> tuple[str, str]:
     """Strip the PIPESTATUS report from stderr; return (stderr, warning or "")."""
     head, sep, tail = stderr.rpartition(f"\n{_PIPESTATUS_MARKER} ")
@@ -1659,6 +1694,8 @@ class FilesystemTools:
         self.path_confirmation_callback: Callable[[str], Awaitable[bool]] | None = None
         self.awl_authorized_commands: set[str] = set()
         self._saved_outputs = 0  # command outputs saved by _save_full_output
+        self._warned_output_reducer = False
+        self._warned_inline_transform = False
         # question -> the allowlist entry that permits it (None: cannot be allowed
         # permanently); see allowlist_entry_for
         self._allowlist_entries: dict[str, str | None] = {}
@@ -1962,7 +1999,9 @@ class FilesystemTools:
                 "description": (
                     "List files and directories (hidden ones included) with type and size. Always prefer "
                     "this over ls in execute_command: ls -a is the default, -l is long (permissions and "
-                    "modification time), -t is sort=time (newest first), -S sort=size, | head max_results."
+                    "modification time), -t is sort=time (newest first), -S sort=size, | head max_results. "
+                    "For find-by-name, set recursive=true with pattern and max_depth; recursive walks do "
+                    "not descend into hidden directories."
                 ),
                 "input_schema": {
                     "type": "object",
@@ -1983,11 +2022,52 @@ class FilesystemTools:
                             "description": "name (default), time (newest first) or size (largest first)",
                         },
                         "max_results": {"type": "integer", "description": "Show only the first N entries"},
+                        "recursive": {
+                            "type": "boolean",
+                            "description": "Search for matching names below path instead of listing one directory",
+                            "default": False,
+                        },
+                        "max_depth": {
+                            "type": "integer",
+                            "description": "With recursive=true, nested directory levels to visit (default: 6, max: 20)",
+                            "default": 6,
+                        },
                     },
                     "required": ["path"],
                 },
                 "_server": "internal",
                 "_original_name": "list_directory",
+            },
+            {
+                "name": "internal__path_stat",
+                "_readonly": True,
+                "description": (
+                    "Check whether one or more paths exist and report their type and size. Use this instead "
+                    "of `ls -d`, `test -e`, or shell glob existence checks. Set glob=true to expand patterns."
+                ),
+                "input_schema": {
+                    "type": "object",
+                    "properties": {
+                        "paths": {
+                            "type": "array",
+                            "items": {"type": "string"},
+                            "description": "Paths or, with glob=true, glob patterns to inspect",
+                        },
+                        "glob": {
+                            "type": "boolean",
+                            "description": "Expand shell-style glob patterns without running a shell",
+                            "default": False,
+                        },
+                        "max_results": {
+                            "type": "integer",
+                            "description": "Maximum matching paths to return (default: 100, max: 1000)",
+                            "default": 100,
+                        },
+                    },
+                    "required": ["paths"],
+                },
+                "_server": "internal",
+                "_original_name": "path_stat",
             },
             {
                 "name": "internal__write_file",
@@ -2099,6 +2179,8 @@ class FilesystemTools:
             return await self._create_directory(arguments)
         elif tool_name == "list_directory":
             return await self._list_directory(arguments)
+        elif tool_name == "path_stat":
+            return await self._path_stat(arguments)
         elif tool_name == "write_file":
             return await self._write_file(arguments)
         elif tool_name == "edit_file":
@@ -2332,17 +2414,23 @@ class FilesystemTools:
             return f"Error creating directory: {str(e)}"
 
     async def _list_directory(self, args: dict) -> str:
-        """List files and directories (the ls forms agents use: -l, -t, -S, | head)"""
+        """List names in one directory or recursively below it."""
         path = args.get("path")
         pattern = args.get("pattern", "*")
         long_format = bool(args.get("long", False))
         sort = args.get("sort", "name")
         max_results = args.get("max_results")
+        recursive = bool(args.get("recursive", False))
+        max_depth = args.get("max_depth", 6)
 
         if not path:
             return "Error: path parameter is required"
         if sort not in _LIST_SORTS:
             return f"Error: sort must be one of: {', '.join(_LIST_SORTS)} (got '{sort}')"
+        if not isinstance(max_depth, int) or not 0 <= max_depth <= 20:
+            return "Error: max_depth must be an integer between 0 and 20"
+        if max_results is not None and (not isinstance(max_results, int) or max_results < 1):
+            return "Error: max_results must be a positive integer"
 
         path_error = await self._validate_path(path)
         if path_error:
@@ -2357,7 +2445,12 @@ class FilesystemTools:
             if not path_obj.is_dir():
                 return f"Error: Not a directory: {path}"
 
-            items = [(item, item.lstat()) for item in path_obj.glob(pattern)]
+            if recursive:
+                effective_limit = min(max_results or 5000, 5000)
+                items, limited = self._recursive_directory_items(path_obj, pattern, max_depth, effective_limit)
+            else:
+                items = [(item, item.lstat()) for item in path_obj.glob(pattern)]
+                limited = False
             if sort == "time":
                 items.sort(key=lambda x: x[1].st_mtime, reverse=True)
             elif sort == "size":
@@ -2368,26 +2461,101 @@ class FilesystemTools:
             if not items:
                 return f"No items found matching pattern '{pattern}' in {path}"
 
-            shown = items[:max_results] if max_results else items
-            result = f"Contents of {path_obj} (pattern: {pattern}):\n\n"
+            shown_limit = effective_limit if recursive else max_results
+            shown = items[:shown_limit] if shown_limit else items
+            mode = ", recursive" if recursive else ""
+            result = f"Contents of {path_obj} (pattern: {pattern}{mode}):\n\n"
 
             for item, st in shown:
+                display = str(item.relative_to(path_obj)) if recursive else item.name
                 if item.is_dir():
-                    line = f"  [DIR]  {item.name}/"
+                    line = f"  [DIR]  {display}/"
                 else:
-                    line = f"  [FILE] {item.name} ({item.stat().st_size} bytes)"
+                    line = f"  [FILE] {display} ({st.st_size} bytes)"
                 if long_format:
                     mtime = datetime.fromtimestamp(st.st_mtime).strftime("%Y-%m-%d %H:%M")
                     line += f"  {stat.filemode(st.st_mode)}  {mtime}"
                 result += line + "\n"
 
-            if len(shown) < len(items):
+            if limited:
+                result += f"  ... (limited to {effective_limit} results)\n"
+            elif len(shown) < len(items):
                 result += f"  ... ({len(items) - len(shown)} more)\n"
 
             return result
 
         except Exception as e:
+            logger.exception("Could not list directory %s", path)
             return f"Error listing directory: {str(e)}"
+
+    @staticmethod
+    def _recursive_directory_items(
+        root: Path, pattern: str, max_depth: int, result_limit: int
+    ) -> tuple[list[tuple[Path, os.stat_result]], bool]:
+        items: list[tuple[Path, os.stat_result]] = []
+        hard_limit = result_limit + 1
+        for dirpath, dirnames, filenames in os.walk(root):
+            current = Path(dirpath)
+            depth = len(current.relative_to(root).parts)
+            dirnames[:] = sorted(name for name in dirnames if not name.startswith("."))
+            if depth >= max_depth:
+                dirnames[:] = []
+            for name in sorted([*dirnames, *filenames]):
+                item = current / name
+                if fnmatch.fnmatch(name, pattern):
+                    items.append((item, item.lstat()))
+                    if len(items) >= hard_limit:
+                        return items, True
+        return items, False
+
+    async def _path_stat(self, args: dict) -> str:
+        """Report existence and metadata for exact paths or glob matches."""
+        paths = args.get("paths")
+        expand_globs = bool(args.get("glob", False))
+        max_results = args.get("max_results", 100)
+        if not isinstance(paths, list) or not paths or not all(isinstance(path, str) and path for path in paths):
+            return "Error: paths must be a non-empty list of strings"
+        if len(paths) > 100:
+            return "Error: at most 100 paths may be checked at once"
+        if not isinstance(max_results, int) or not 1 <= max_results <= 1000:
+            return "Error: max_results must be an integer between 1 and 1000"
+
+        entries: list[Path | tuple[str, None]] = []
+        limited = False
+        for raw_path in paths:
+            path_error = await self._validate_path(raw_path)
+            if path_error:
+                return path_error
+            expanded = str(Path(raw_path).expanduser())
+            matches = sorted(Path(match) for match in glob.glob(expanded)) if expand_globs else [Path(expanded)]
+            if not matches:
+                entries.append((expanded, None))
+            else:
+                entries.extend(matches)
+            if len(entries) > max_results:
+                entries = entries[:max_results]
+                limited = True
+                break
+
+        lines = ["Path status:", ""]
+        for entry in entries:
+            if isinstance(entry, tuple):
+                lines.append(f"  [MISSING] {entry[0]}")
+                continue
+            if not entry.exists() and not entry.is_symlink():
+                lines.append(f"  [MISSING] {entry}")
+                continue
+            st = entry.lstat()
+            if entry.is_symlink():
+                kind = "SYMLINK"
+            elif entry.is_dir():
+                kind = "DIR"
+            else:
+                kind = "FILE"
+            lines.append(f"  [{kind}] {entry} ({st.st_size} bytes)")
+        if limited:
+            lines.append(f"  ... (limited to {max_results} results)")
+        return "\n".join(lines)
 
     def _is_command_prefix_allowed(self, full_command: str) -> list[str]:
         """Check if a command matches any allowlist prefix.
@@ -3049,6 +3217,20 @@ class FilesystemTools:
         if cwd:
             output += f"Working directory: {cwd}\n"
         output += f"Exit code: {proc.returncode}\n\n"
+
+        if _has_output_reducer(command) and not self._warned_output_reducer:
+            output += (
+                "Hint: use max_output_lines (and from_end for tail or max_line_chars for cut) "
+                "instead of an output-reducing pipe; limits preserve the producer's exit code.\n\n"
+            )
+            self._warned_output_reducer = True
+
+        if _has_inline_transform(command) and not self._warned_inline_transform:
+            output += (
+                "Hint: use internal__transform or internal__json_query for inline Python/awk data transforms "
+                "when possible; use internal__edit_file for file rewrites.\n\n"
+            )
+            self._warned_inline_transform = True
 
         if stdout:
             output += f"STDOUT:\n{stdout}"
