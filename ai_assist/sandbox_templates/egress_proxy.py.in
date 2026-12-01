@@ -5,15 +5,14 @@ import json
 import os
 import re
 import socket
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import unquote
 
+from audit_writer import append_line
+from egress_guard import LIMIT, PROFILES, git_pack_diagnostics, git_rejection, inspect_body, inspect_metadata
 from mitmproxy import http, options
 from mitmproxy.tools.dump import DumpMaster
-
-from audit_writer import append_line
-from egress_guard import LIMIT, PROFILES, git_rejection, inspect_body, inspect_metadata
 
 
 class Guard:
@@ -54,7 +53,7 @@ class Guard:
             return False
         return host not in self.required_sources or self.source(client) == self.required_sources[host]
 
-    def record(self, client, host, rule):
+    def record(self, client, host, rule, request_details=None):
         entry = self.policy.get(host, {})
         destination = host or "<no-sni>"
         # A configured sidecar-only hostname may itself be a publication
@@ -65,22 +64,41 @@ class Guard:
             or (not known_private_host and inspect_body("full_dlp", host.encode()))
         ):
             destination = "<redacted>"
-        append_line(
-            Path("/audit/egress.jsonl"),
-            json.dumps(
-                {
-                    "timestamp": datetime.now(timezone.utc).isoformat(),
-                    "source": self.source(client),
-                    "source_ip": client.peername[0],
-                    "destination": destination,
-                    "profile": entry.get("profile"),
-                    "decision": "refused" if rule else "allowed",
-                    "rule_id": rule,
-                }
-            ),
-        )
+        record = {
+            "timestamp": datetime.now(UTC).isoformat(),
+            "source": self.source(client),
+            "source_ip": client.peername[0],
+            "destination": destination,
+            "profile": entry.get("profile"),
+            "decision": "refused" if rule else "allowed",
+            "rule_id": rule,
+        }
+        if request_details is not None:
+            record["request"] = request_details
+        append_line(Path("/audit/egress.jsonl"), json.dumps(record))
 
-    def refuse(self, flow, rule):
+    @staticmethod
+    def request_diagnostics(flow, media_type):
+        if flow.request.host not in ("github.com", "api.github.com"):
+            return None
+        from github_egress import github_request_diagnostics
+
+        request = flow.request
+        diagnostics = github_request_diagnostics(
+            request.host,
+            request.method,
+            request.path,
+            headers=request.headers.fields,
+            media_type=media_type,
+            body_available=request.raw_content is not None,
+            body_size=len(request.raw_content) if request.raw_content is not None else None,
+            has_trailers=bool(request.trailers),
+        )
+        if request.path.endswith("/git-receive-pack") and request.raw_content is not None:
+            diagnostics["git_pack"] = git_pack_diagnostics(request.raw_content)
+        return diagnostics
+
+    def refuse(self, flow, rule, media_type=""):
         message = f"Egress policy {rule}: remove restricted content or contact the sandbox operator."
         if rule == "github-git-only":
             message = "Repository writes require an inspected Git push. GitHub reads, pull requests, comments and reviews are available."
@@ -105,7 +123,11 @@ class Guard:
             flow.response = http.Response.make(403, json.dumps(body), {"Content-Type": "application/json"})
         else:
             flow.response = http.Response.make(403, message, {"Content-Type": "text/plain"})
-        self.record(flow.client_conn, flow.request.host, rule)
+        try:
+            diagnostics = self.request_diagnostics(flow, media_type)
+        except Exception as exc:  # noqa: BLE001 - diagnostics must never break a refusal
+            diagnostics = {"diagnostics_error": type(exc).__name__}
+        self.record(flow.client_conn, flow.request.host, rule, diagnostics)
 
     def http_connect(self, flow):
         host = flow.request.host.lower()
@@ -161,13 +183,13 @@ class Guard:
             return
         flow.response = http.Response.make(403, "Request could not be inspected.")
         req = flow.request
+        media_type = req.headers.get("content-type", "").partition(";")[0].strip().lower()
         try:
             profile = self.policy[req.host]["profile"]
             rule = inspect_metadata(profile, req.method, req.path, req.headers.fields)
             if (req.trailers or req.raw_content is None) and profile != "none":
                 rule = rule or "not-inspected"
             if not rule:
-                media_type = req.headers.get("content-type", "").partition(";")[0].strip().lower()
                 git_push = media_type == "application/x-git-receive-pack-request" or unquote(
                     req.path.partition("?")[0]
                 ).endswith("/git-receive-pack")
@@ -178,7 +200,7 @@ class Guard:
                     if not self.github_policy(req.host, req.method, req.path, req.headers.fields, media_type, req.content or b""):
                         rule = "github-git-only"
             if rule:
-                self.refuse(flow, rule)
+                self.refuse(flow, rule, media_type)
             else:
                 self.record(flow.client_conn, req.host, None)
                 flow.metadata["recorded"] = True
@@ -190,7 +212,7 @@ class Guard:
                 self.ready.add(flow.client_conn.id)
                 flow.response = None
         except Exception:
-            self.refuse(flow, "not-inspected")
+            self.refuse(flow, "not-inspected", media_type)
 
     def responseheaders(self, flow):
         if not flow.metadata.get("denied"):

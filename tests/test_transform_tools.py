@@ -319,7 +319,13 @@ def test_macos_confinement_failure_is_reported(macos_harness, monkeypatch):
 def test_child_runs_without_a_wrapper():
     import ai_assist.transform_tools as mod
 
-    assert mod.HARNESS == [mod.sys.executable, "-I", "-m", "ai_assist.transform_harness"]
+    assert mod.HARNESS[:2] == [mod.sys.executable, "-I"]
+    assert mod.HARNESS[2] == "-c"
+    assert 'sysconfig.get_paths()["purelib"]' in mod.HARNESS[3]
+    assert 'sysconfig.get_paths()["platlib"]' in mod.HARNESS[3]
+    assert "sys.path.append(p)" in mod.HARNESS[3]
+    assert "sys.path[:0]" not in mod.HARNESS[3]
+    assert "ai_assist.transform_harness" in mod.HARNESS[3]
 
 
 async def test_confinement_status_reports_the_child_confinement():

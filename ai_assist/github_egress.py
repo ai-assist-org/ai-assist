@@ -107,3 +107,36 @@ def github_request_allowed(host: str, method: str, target: str, headers: tuple, 
     if path == "/graphql":
         return method == "POST" and _allowed_graphql(body)
     return any(re.fullmatch(route, path, re.ASCII) for route in _REST_WRITES.get(method, ()))
+
+
+def github_request_diagnostics(
+    host: str,
+    method: str,
+    target: str,
+    *,
+    headers: tuple,
+    media_type: str,
+    body_available: bool,
+    body_size: int | None,
+    has_trailers: bool,
+) -> dict[str, object] | None:
+    """Return redacted metadata useful for diagnosing a refused GitHub request."""
+    if host not in ("github.com", "api.github.com"):
+        return None
+    path, _, query = target.partition("?")
+    parts = [part for part in path.split("/") if part]
+    header_values = {name.lower(): value for name, value in headers}
+    endpoint = parts[-1] if parts else ""
+    return {
+        "method": method,
+        "path_segments": len(parts),
+        "path_endpoint": endpoint,
+        "has_query": bool(query),
+        "media_type": media_type,
+        "content_length": header_values.get(b"content-length", b"").decode("ascii", "replace"),
+        "transfer_encoding": header_values.get(b"transfer-encoding", b"").decode("ascii", "replace"),
+        "content_encoding": header_values.get(b"content-encoding", b"").decode("ascii", "replace"),
+        "body_available": body_available,
+        "body_size": body_size,
+        "has_trailers": has_trailers,
+    }

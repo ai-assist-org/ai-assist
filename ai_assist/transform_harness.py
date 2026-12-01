@@ -1,6 +1,7 @@
 """Child process of internal__transform: run one restricted payload over text read from stdin.
 
-Run as `python -I -m ai_assist.transform_harness`. Reads {"code", "text", "path"} as JSON on stdin,
+Run in an isolated child after the launcher adds the installed package directory to ``sys.path``.
+Reads {"code", "text", "path"} as JSON on stdin,
 prints {"output", "error", "confinement"} as JSON on stdout. Never opens a file itself.
 
 Two layers. The payload is compiled by RestrictedPython: no `_`-prefixed or frame-inspection

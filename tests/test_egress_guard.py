@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from ai_assist.config import AiAssistConfig
-from ai_assist.egress_guard import git_rejection, inspect_body
+from ai_assist.egress_guard import git_pack_diagnostics, git_rejection, inspect_body
 from ai_assist.filesystem_tools import FilesystemTools
 
 
@@ -37,7 +37,7 @@ def test_uninspectable_git_push_explains_how_to_submit_a_complete_pack() -> None
     command = b"refs/heads/main\0report-status side-band-64k\n"
     body = f"{len(command) + 4:04x}".encode() + command + b"0000"
     rejection = git_rejection("not-inspected", body)
-    assert rejection and b"--no-thin" in rejection
+    assert rejection and b"pack.window=0" in rejection and b"pack.depth=0" in rejection
     content_rejection = git_rejection("internal-ticket", body)
     assert content_rejection and b"--no-thin" not in content_rejection
 
@@ -59,6 +59,45 @@ def test_pack_scans_reconstructed_delta() -> None:
     )
     pack += hashlib.sha1(pack, usedforsecurity=False).digest()
     assert inspect_body("full_dlp", b"0000" + pack, git_push=True) == "internal-ticket"
+
+
+def test_pack_scans_git_protocol_v2_push_framing() -> None:
+    content = b"CILAB-123"
+    pack = b"PACK" + (2).to_bytes(4) + (1).to_bytes(4) + bytes([0x30 | len(content)])
+    pack += zlib.compress(content)
+    pack += hashlib.sha1(pack, usedforsecurity=False).digest()
+
+    def packet(payload: bytes) -> bytes:
+        return f"{len(payload) + 4:04x}".encode() + payload
+
+    body = packet(b"version 2\n") + b"0000"
+    body += packet(b"command=push\n") + packet(b"agent=git/2.0\n") + b"0000"
+    body += pack
+
+    assert inspect_body("full_dlp", body, git_push=True) == "internal-ticket"
+
+
+def test_delete_only_git_push_does_not_require_a_pack() -> None:
+    command = b"0" * 40 + b" " + b"0" * 40 + b" refs/heads/old-branch\0report-status\n"
+    body = f"{len(command) + 4:04x}".encode() + command + b"0000"
+
+    assert inspect_body("full_dlp", body, git_push=True) is None
+
+
+def test_git_pack_diagnostics_are_structural_only() -> None:
+    body = b"0000not-a-pack"
+
+    assert git_pack_diagnostics(body) == {"pack_found": False}
+
+
+def test_git_pack_diagnostics_reports_corrupt_object_without_raising() -> None:
+    pack = b"PACK" + (2).to_bytes(4) + (1).to_bytes(4) + bytes([0x33]) + b"not-zlib"
+    pack += hashlib.sha1(pack, usedforsecurity=False).digest()
+
+    result = git_pack_diagnostics(b"0000" + pack)
+
+    assert result["scan_status"] == "not-inspected"
+    assert result["diagnostics_error"] == "error"
 
 
 @pytest.mark.asyncio

@@ -13,12 +13,13 @@ import sys
 import pytest
 
 from ai_assist.transform_harness import confinement_supported
+from ai_assist.transform_tools import HARNESS
 
 
 def run_unguarded(code: str, text: str = "x\n", env: dict | None = None) -> dict:
     request = {"code": code, "text": text, "path": "f.txt", "test_unguarded": True}
     out = subprocess.run(
-        [sys.executable, "-I", "-m", "ai_assist.transform_harness"],
+        HARNESS,
         input=json.dumps(request),
         env={**os.environ, **(env or {})},
         capture_output=True,
