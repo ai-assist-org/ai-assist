@@ -21,7 +21,12 @@ from .transform_harness import PRELOADED
 logger = logging.getLogger(__name__)
 
 INPUT_CAP = 50 * 1024 * 1024
-HARNESS = [sys.executable, "-I", "-m", "ai_assist.transform_harness"]
+_HARNESS_BOOTSTRAP = (
+    "import runpy, sys, sysconfig; "
+    'sys.path[:0] = [sysconfig.get_paths()["purelib"], sysconfig.get_paths()["platlib"]]; '
+    'runpy.run_module("ai_assist.transform_harness", run_name="__main__")'
+)
+HARNESS = [sys.executable, "-I", "-c", _HARNESS_BOOTSTRAP]
 
 
 async def run_child(request: dict[str, Any], timeout: float) -> dict | str:
