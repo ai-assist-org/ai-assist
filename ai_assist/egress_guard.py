@@ -91,8 +91,6 @@ def _scan_pack(pack: bytes, diagnostics: dict[str, object] | None = None) -> str
     refs: dict[bytes, tuple[int, bytes]] = {}
     pos, budget = 12, LIMIT
     count = int.from_bytes(pack[8:12])
-    if count > 4096:
-        raise ValueError("too many pack objects")
     for _ in range(count):
         start = pos
         byte = pack[pos]
