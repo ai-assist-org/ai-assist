@@ -1,7 +1,8 @@
 """Tests for main.py synchronous command functions and pure helpers"""
 
 from datetime import datetime
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -22,6 +23,34 @@ from ai_assist.main import (
     set_terminal_title,
     should_use_tui,
 )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("args", "target"),
+    [
+        (["/service", "status", "coding-agent"], "ai_assist.main.service_status"),
+        (["/sandbox", "service", "coding-agent", "status"], "ai_assist.sandbox.handle_sandbox_command"),
+    ],
+)
+async def test_management_command_does_not_load_embeddings(args, target, monkeypatch, tmp_path):
+    from ai_assist.main import main_async
+
+    monkeypatch.setattr("sys.argv", ["ai-assist", *args])
+    with (
+        patch("ai_assist.config.setup_logging"),
+        patch("ai_assist.main.get_config", return_value=SimpleNamespace()),
+        patch("ai_assist.main.get_config_dir", return_value=tmp_path),
+        patch("ai_assist.action_loader.ActionLoader", return_value=MagicMock()),
+        patch("ai_assist.main.KnowledgeGraph", side_effect=AssertionError("loaded embeddings")),
+        patch(target, new_callable=AsyncMock if args[0] == "/sandbox" else MagicMock) as handler,
+    ):
+        await main_async()
+
+    if args[0] == "/sandbox":
+        handler.assert_awaited_once_with(args[1:])
+    else:
+        handler.assert_called_once_with("coding-agent")
 
 
 def test_pop_effort_override_validates_and_removes_value():

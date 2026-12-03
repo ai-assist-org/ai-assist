@@ -942,15 +942,15 @@ async def main_async():
         print("=" * 60 + "\n")
         sys.exit(1)
 
-    # Initialize state manager and knowledge graph
     state_manager = StateManager()
-    knowledge_graph = KnowledgeGraph()
+    knowledge_graph = KnowledgeGraph() if needs_agent or command in kg_commands else None
 
     # Only initialize agent if needed (with knowledge graph for interactive learning).
     # Import lazily so no-agent commands (help, kg-*, service, etc.) avoid the heavy
     # anthropic/mcp import chain and keep the CLI cold-start fast.
     agent = None
     if needs_agent:
+        assert knowledge_graph is not None
         if os.getenv("AI_ASSIST_SANDBOX", "").lower() != "true":
             print("Network egress is unmediated by the sandbox proxy.")
         from .agent import AiAssistAgent
@@ -1007,6 +1007,7 @@ async def main_async():
 
             elif command == "monitor":
                 assert agent is not None
+                assert knowledge_graph is not None
                 await monitoring_mode(agent, config, state_manager, knowledge_graph)
             elif command == "run":
                 if len(sys.argv) < 3:
@@ -1061,26 +1062,32 @@ async def main_async():
                 identity_init_command()
             # Knowledge graph commands
             elif command == "kg-stats":
+                assert knowledge_graph is not None
                 kg_stats_command(knowledge_graph)
             elif command == "kg-asof":
+                assert knowledge_graph is not None
                 if len(sys.argv) < 3:
                     print("Usage: ai-assist /kg-asof '2026-02-04 14:00'")
                     sys.exit(1)
                 time_str = sys.argv[2]
                 kg_asof_command(knowledge_graph, time_str)
             elif command == "kg-late":
+                assert knowledge_graph is not None
                 min_delay = int(sys.argv[2]) if len(sys.argv) > 2 else 30
                 kg_late_command(knowledge_graph, min_delay)
             elif command == "kg-changes":
+                assert knowledge_graph is not None
                 hours = int(sys.argv[2]) if len(sys.argv) > 2 else 1
                 kg_changes_command(knowledge_graph, hours)
             elif command == "kg-show":
+                assert knowledge_graph is not None
                 if len(sys.argv) < 3:
                     print("Usage: ai-assist /kg-show <entity-id>")
                     sys.exit(1)
                 entity_id = sys.argv[2]
                 kg_show_command(knowledge_graph, entity_id)
             elif command == "kg-viz":
+                assert knowledge_graph is not None
                 from .kg_visualization import open_kg_visualization
 
                 filepath = open_kg_visualization(knowledge_graph)
@@ -1158,7 +1165,8 @@ async def main_async():
 
     finally:
         cleanup_session_tmpdir()
-        knowledge_graph.close()
+        if knowledge_graph is not None:
+            knowledge_graph.close()
         if agent:
             await agent.close()
 
