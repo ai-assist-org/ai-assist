@@ -692,6 +692,8 @@ Inject any existing host directory read-only with
 `/sandbox mount remove <instance> <container-path>` removes one without touching its contents. Git,
 content updates, and workflow coordination belong to the orchestration layer.
 See [read-only directory mounts](sandbox/README.md#read-only-directory-mounts).
+For a complete walkthrough that combines the DCI sidecar, inspected egress, and
+host-owned read-only sources, see [docs/SANDBOX_GUIDE.md](docs/SANDBOX_GUIDE.md).
 
 Run ai-assist in isolated podman-compose stacks with per-service credential isolation.
 Each MCP server runs in its own container and only sees its own secrets:
@@ -1192,6 +1194,7 @@ ai-assist/
 - **[docs/PERSONAL_SKILLS.md](docs/PERSONAL_SKILLS.md)** - Creating and managing personal Agent Skills
 - **[docs/PLUGINS.md](docs/PLUGINS.md)** - Installing Claude Code plugins (skills + MCP + marketplace)
 - **[docs/PERMISSION_MODES.md](docs/PERMISSION_MODES.md)** - Command approval and autonomous sandbox modes
+- **[docs/SANDBOX_GUIDE.md](docs/SANDBOX_GUIDE.md)** - Step-by-step isolated sandbox with DCI, inspected egress, and read-only sources
 - **[docs/QUERY_DIAGNOSTICS.md](docs/QUERY_DIAGNOSTICS.md)** - Debugging stalled model streams and tool calls
 - **[docs/SELF_IMPROVEMENT.md](docs/SELF_IMPROVEMENT.md)** - Self-improvement workflow: proposals from ai-assist's own logs
 - **[docs/IDENTITY.md](docs/IDENTITY.md)** - Complete guide to identity.yaml configuration
