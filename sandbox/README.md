@@ -2,6 +2,10 @@
 
 Container images for running ai-assist instances in isolated podman-compose stacks.
 
+For a complete walkthrough that combines the DCI MCP sidecar, inspected egress,
+and host-owned read-only directories, see
+[docs/SANDBOX_GUIDE.md](../docs/SANDBOX_GUIDE.md).
+
 ## Build
 
 ```bash

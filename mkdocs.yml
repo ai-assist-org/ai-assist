@@ -76,6 +76,7 @@ nav:
       - Personal Skills: PERSONAL_SKILLS.md
       - Plugins: PLUGINS.md
       - Permission Modes: PERMISSION_MODES.md
+      - Sandbox: SANDBOX_GUIDE.md
       - Query Diagnostics: QUERY_DIAGNOSTICS.md
       - Multi-Instance: MULTI_INSTANCE.md
       - Identity: IDENTITY.md
