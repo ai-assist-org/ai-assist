@@ -260,6 +260,6 @@ ai-assist /setup-identity
 
 ## See Also
 
-- [Configuration Guide](../README.md#configuration)
-- [MCP Server Tools](../README.md#mcp-server-tools)
-- [Interactive Mode](../README.md#interactive-mode)
+- [Configuration Guide](https://github.com/ai-assist-org/ai-assist/blob/main/README.md#configuration)
+- [MCP Server Tools](https://github.com/ai-assist-org/ai-assist/blob/main/README.md#mcp-server-tools)
+- [Interactive Mode](https://github.com/ai-assist-org/ai-assist/blob/main/README.md#interactive-mode)

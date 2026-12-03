@@ -484,7 +484,7 @@ Add executable scripts that AI can reference:
 export AI_ASSIST_ALLOW_SCRIPT_EXECUTION=true
 ```
 
-See [SECURITY.md](../SECURITY.md) for details.
+See [SECURITY.md](https://github.com/ai-assist-org/ai-assist/blob/main/SECURITY.md) for details.
 
 ### References Directory
 
@@ -662,7 +662,7 @@ EOF
 
 ## Related Documentation
 
-- **[README.md](../README.md)** - Main documentation
+- **[README.md](https://github.com/ai-assist-org/ai-assist/blob/main/README.md)** - Main documentation
 - **[ARCHITECTURE.md](ARCHITECTURE.md#agent-skills-and-plugins)** - Implementation notes (namespacing, usage tracking)
-- **[SECURITY.md](../SECURITY.md)** - Script execution security
+- **[SECURITY.md](https://github.com/ai-assist-org/ai-assist/blob/main/SECURITY.md)** - Script execution security
 - **[agentskills.io](https://agentskills.io)** - Official specification

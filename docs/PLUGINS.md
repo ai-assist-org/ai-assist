@@ -164,7 +164,7 @@ and `/plugin/*` commands above; the agent has no write access to them.
   the same as regular skills.
 - **Script execution stays disabled by default** (`AI_ASSIST_ALLOW_SCRIPT_EXECUTION`).
 
-See [SECURITY.md](../SECURITY.md) for the full trust model.
+See [SECURITY.md](https://github.com/ai-assist-org/ai-assist/blob/main/SECURITY.md) for the full trust model.
 
 ## Limitations
 

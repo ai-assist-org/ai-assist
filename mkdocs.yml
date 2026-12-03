@@ -8,6 +8,7 @@ copyright: Licensed under the Apache License 2.0
 
 theme:
   name: material
+  variant: classic
   logo: assets/logo.svg
   favicon: assets/logo-badge.svg
   icon:
@@ -60,9 +61,6 @@ markdown_extensions:
 
 plugins:
   - search
-
-hooks:
-  - docs_hooks/external_links.py
 
 nav:
   - Home: index.md

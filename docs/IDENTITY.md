@@ -430,6 +430,6 @@ preferences:
 
 ## Related Documentation
 
-- **[README.md](../README.md)** - Main documentation
+- **[README.md](https://github.com/ai-assist-org/ai-assist/blob/main/README.md)** - Main documentation
 - **[MULTI_INSTANCE.md](MULTI_INSTANCE.md)** - Running multiple instances with different identities
-- **[CONTRIBUTING.md](../CONTRIBUTING.md)** - Development setup
+- **[CONTRIBUTING.md](https://github.com/ai-assist-org/ai-assist/blob/main/CONTRIBUTING.md)** - Development setup

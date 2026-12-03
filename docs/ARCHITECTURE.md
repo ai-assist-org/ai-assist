@@ -2,7 +2,7 @@
 
 How ai-assist is put together: the query loop, each subsystem's implementation
 notes, and where things live. User-facing behaviour is documented in
-[README](../README.md) and the guides in this directory; this page is the map
+[README](https://github.com/ai-assist-org/ai-assist/blob/main/README.md) and the guides in this directory; this page is the map
 for people (and agents) changing the code.
 
 ## Components
@@ -332,7 +332,7 @@ Everything is a **trigger + prompt** stored in
   `aiomqtt`, D-Bus in `dbus-next`.
 
 Configuration shape and examples are in
-[README § Event-Driven Actions](../README.md#event-driven-actions) and
+[README § Event-Driven Actions](https://github.com/ai-assist-org/ai-assist/blob/main/README.md#event-driven-actions) and
 [docs/SCHEDULED_ACTIONS.md](SCHEDULED_ACTIONS.md). Notes for implementers:
 
 - One-time actions created with `internal__schedule_action` (or

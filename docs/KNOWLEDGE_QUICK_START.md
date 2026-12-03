@@ -121,7 +121,7 @@ Project Context (2):
 
 - [KNOWLEDGE_MANAGEMENT.md](KNOWLEDGE_MANAGEMENT.md) - Full user guide
 - [INSPECTING_KNOWLEDGE.md](INSPECTING_KNOWLEDGE.md) - Detailed inspection guide
-- [examples/README.md](../examples/README.md) - Example scripts
+- [examples/README.md](https://github.com/ai-assist-org/ai-assist/blob/main/examples/README.md) - Example scripts
 
 ### Quick commands
 
