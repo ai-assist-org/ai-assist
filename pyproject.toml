@@ -33,8 +33,9 @@ eval = [
     "agent-eval-harness @ git+https://github.com/opendatahub-io/agent-eval-harness.git",
 ]
 docs = [
-    "mkdocs-material>=9.8.2",
+    "ghp-import>=2.1.0",
     "pymdown-extensions>=13.1.2",
+    "zensical>=0.1.5,<0.2",
 ]
 dev = [
     "pytest>=9.2.0",

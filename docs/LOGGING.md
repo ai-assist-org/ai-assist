@@ -263,5 +263,5 @@ You can add this to a cron job for automatic cleanup:
 
 ## Related
 
-- [Configuration](../README.md#configuration) - General configuration options
-- [Quick Start](../README.md#quick-start) - Getting started guide
+- [Configuration](https://github.com/ai-assist-org/ai-assist/blob/main/README.md#configuration) - General configuration options
+- [Quick Start](https://github.com/ai-assist-org/ai-assist/blob/main/README.md#quick-start) - Getting started guide
