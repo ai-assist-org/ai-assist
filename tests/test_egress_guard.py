@@ -61,6 +61,15 @@ def test_pack_scans_reconstructed_delta() -> None:
     assert inspect_body("full_dlp", b"0000" + pack, git_push=True) == "internal-ticket"
 
 
+def test_pack_with_many_small_objects_is_inspected() -> None:
+    object_count = 100_000
+    objects = b"\x30" + zlib.compress(b"")
+    pack = b"PACK" + (2).to_bytes(4) + object_count.to_bytes(4) + objects * object_count
+    pack += hashlib.sha1(pack, usedforsecurity=False).digest()
+
+    assert inspect_body("full_dlp", b"0000" + pack, git_push=True) is None
+
+
 def test_pack_scans_git_protocol_v2_push_framing() -> None:
     content = b"CILAB-123"
     pack = b"PACK" + (2).to_bytes(4) + (1).to_bytes(4) + bytes([0x30 | len(content)])
