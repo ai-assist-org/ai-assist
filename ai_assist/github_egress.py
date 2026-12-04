@@ -84,10 +84,47 @@ def _api_authorization(authorization: str) -> str:
         return ""
 
 
-def github_blob_resolver(
+def _git_tree_content(body: bytes, ref: bytes, limit: int) -> bytes | None:
+    data = json.loads(body, object_pairs_hook=_unique_keys)
+    if (
+        not isinstance(data, dict)
+        or data.get("sha") != ref.hex()
+        or data.get("truncated") is not False
+        or not isinstance(data.get("tree"), list)
+    ):
+        return None
+    modes = {"100644": "blob", "100755": "blob", "120000": "blob", "040000": "tree", "160000": "commit"}
+    entries: list[tuple[bytes, bytes]] = []
+    seen: set[bytes] = set()
+    for item in data["tree"]:
+        if not isinstance(item, dict):
+            return None
+        name, mode, kind, sha = (item.get(key) for key in ("path", "mode", "type", "sha"))
+        if (
+            not isinstance(name, str)
+            or not name
+            or "/" in name
+            or "\0" in name
+            or not isinstance(mode, str)
+            or modes.get(mode) != kind
+            or not isinstance(sha, str)
+            or not re.fullmatch(r"[0-9a-f]{40}", sha)
+        ):
+            return None
+        raw_name = name.encode()
+        if raw_name in seen:
+            return None
+        seen.add(raw_name)
+        entry = mode.lstrip("0").encode() + b" " + raw_name + b"\0" + bytes.fromhex(sha)
+        entries.append((raw_name + (b"/" if kind == "tree" else b""), entry))
+    content = b"".join(entry for _, entry in sorted(entries))
+    return content if len(content) <= limit else None
+
+
+def github_object_resolver(
     target: str, authorization: str, address: str | None, limit: int
 ) -> Callable[[bytes], tuple[int, bytes] | None] | None:
-    """Fetch a thin pack's existing GitHub blob from the pinned API endpoint."""
+    """Fetch a thin pack's existing GitHub blob or tree from the pinned API endpoint."""
     match = re.fullmatch(r"/([\w.-]+)/([\w.-]+)/git-receive-pack", target, re.ASCII)
     if not match or not address:
         return None
@@ -97,28 +134,39 @@ def github_blob_resolver(
     cache: dict[bytes, tuple[int, bytes] | None] = {}
     auth = _api_authorization(authorization)
 
+    def fetch(kind: str, ref: bytes, accept: str) -> tuple[int, bytes | None]:
+        conn = _PinnedGitHubConnection(address)
+        try:
+            headers = {"Accept": accept, "User-Agent": "ai-assist-egress"}
+            if auth:
+                headers["Authorization"] = auth
+            conn.request("GET", f"/repos/{owner}/{repo}/git/{kind}/{ref.hex()}", headers=headers)
+            response = conn.getresponse()
+            if response.status != 200 or int(response.getheader("Content-Length", "0")) > limit:
+                return response.status, None
+            body = response.read(limit + 1)
+            return response.status, body if len(body) <= limit else None
+        finally:
+            conn.close()
+
     def resolve(ref: bytes) -> tuple[int, bytes] | None:
         if ref in cache:
             return cache[ref]
         if len(cache) >= 64:
             return None
-        conn = _PinnedGitHubConnection(address)
         try:
-            headers = {"Accept": "application/vnd.github.raw+json", "User-Agent": "ai-assist-egress"}
-            if auth:
-                headers["Authorization"] = auth
-            conn.request("GET", f"/repos/{owner}/{repo}/git/blobs/{ref.hex()}", headers=headers)
-            response = conn.getresponse()
-            if response.status != 200 or int(response.getheader("Content-Length", "0")) > limit:
-                result = None
+            status, body = fetch("blobs", ref, "application/vnd.github.raw+json")
+            if status == 200:
+                result = (3, body) if body is not None else None
+            elif status == 404:
+                status, body = fetch("trees", ref, "application/vnd.github+json")
+                tree = _git_tree_content(body, ref, limit) if status == 200 and body is not None else None
+                result = (2, tree) if tree is not None else None
             else:
-                body = response.read(limit + 1)
-                result = (3, body) if len(body) <= limit else None
-        except OSError, ValueError, http.client.HTTPException:
-            logging.getLogger(__name__).exception("GitHub blob lookup failed")
+                result = None
+        except OSError, ValueError, TypeError, UnicodeError, RecursionError, http.client.HTTPException:
+            logging.getLogger(__name__).exception("GitHub Git object lookup failed")
             result = None
-        finally:
-            conn.close()
         cache[ref] = result
         return result
 
