@@ -1,8 +1,56 @@
+import base64
 import json
 
 import pytest
 
-from ai_assist.github_egress import github_request_allowed, github_request_diagnostics
+from ai_assist.github_egress import github_blob_resolver, github_request_allowed, github_request_diagnostics
+
+
+def test_thin_pack_blob_lookup_uses_pinned_api_and_git_credential(monkeypatch):
+    requests = []
+
+    class Response:
+        status = 200
+
+        def getheader(self, name, default=""):
+            return default
+
+        def read(self, limit):
+            return b"remote base"
+
+    class Connection:
+        def __init__(self, address):
+            assert address == "192.0.2.10"
+
+        def request(self, method, target, headers):
+            requests.append((method, target, headers))
+
+        def getresponse(self):
+            return Response()
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr("ai_assist.github_egress._PinnedGitHubConnection", Connection)
+    credential = "Basic " + base64.b64encode(b"fixture:fixture-token").decode()
+    resolver = github_blob_resolver("/team/repo.git/git-receive-pack", credential, "192.0.2.10", 100)
+    assert resolver is not None
+    ref = bytes.fromhex("12" * 20)
+    assert resolver(ref) == (3, b"remote base")
+    assert resolver(ref) == (3, b"remote base")
+    assert requests == [
+        (
+            "GET",
+            f"/repos/team/repo/git/blobs/{ref.hex()}",
+            {
+                "Accept": "application/vnd.github.raw+json",
+                "User-Agent": "ai-assist-egress",
+                "Authorization": "Bearer fixture-token",
+            },
+        )
+    ]
+    assert github_blob_resolver("/team/repo/git-receive-pack", "", "192.0.2.10", 100) is not None
+    assert github_blob_resolver("/team/repo.git/git-receive-pack", "", None, 100) is None
 
 
 @pytest.mark.parametrize(

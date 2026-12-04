@@ -33,11 +33,11 @@ def test_invalid_encoding_refused() -> None:
     assert inspect_body("full_dlp", b"invalid", "gzip") == "not-inspected"
 
 
-def test_uninspectable_git_push_explains_how_to_submit_a_complete_pack() -> None:
+def test_uninspectable_git_push_reports_proxy_failure() -> None:
     command = b"refs/heads/main\0report-status side-band-64k\n"
     body = f"{len(command) + 4:04x}".encode() + command + b"0000"
     rejection = git_rejection("not-inspected", body)
-    assert rejection and b"pack.window=0" in rejection and b"pack.depth=0" in rejection
+    assert rejection and b"could not inspect a Git object" in rejection
     content_rejection = git_rejection("internal-ticket", body)
     assert content_rejection and b"--no-thin" not in content_rejection
 
@@ -59,6 +59,20 @@ def test_pack_scans_reconstructed_delta() -> None:
     )
     pack += hashlib.sha1(pack, usedforsecurity=False).digest()
     assert inspect_body("full_dlp", b"0000" + pack, git_push=True) == "internal-ticket"
+
+
+def test_thin_pack_resolves_and_scans_remote_base() -> None:
+    base = b"CILAB"
+    ref = hashlib.sha1(b"blob 5\0" + base, usedforsecurity=False).digest()
+    delta = bytes([5, 9, 0x90, 5, 4]) + b"-123"
+    pack = b"PACK" + (2).to_bytes(4) + (1).to_bytes(4)
+    pack += bytes([0x70 | len(delta)]) + ref + zlib.compress(delta)
+    pack += hashlib.sha1(pack, usedforsecurity=False).digest()
+    body = b"0000" + pack
+
+    assert inspect_body("full_dlp", body, git_push=True) == "not-inspected"
+    assert inspect_body("full_dlp", body, git_push=True, base_resolver=lambda sha: (3, base)) == "internal-ticket"
+    assert inspect_body("full_dlp", body, git_push=True, base_resolver=lambda sha: (3, b"wrong")) == "not-inspected"
 
 
 def test_pack_with_many_small_objects_is_inspected() -> None:

@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import logging
 import os
 import re
 import socket
@@ -178,7 +179,7 @@ class Guard:
         elif req.headers.get("content-length", "0").isdigit() and int(req.headers.get("content-length", "0")) > LIMIT:
             self.refuse(flow, "not-inspected")
 
-    def request(self, flow):
+    async def request(self, flow):
         if flow.metadata.get("denied"):
             return
         flow.response = http.Response.make(403, "Request could not be inspected.")
@@ -193,9 +194,29 @@ class Guard:
                 git_push = media_type == "application/x-git-receive-pack-request" or unquote(
                     req.path.partition("?")[0]
                 ).endswith("/git-receive-pack")
-                rule = inspect_body(
-                    profile, req.raw_content or b"", req.headers.get("content-encoding", ""), git_push, media_type
-                )
+                resolver = None
+                if git_push and self.github_policy and req.host == "github.com":
+                    from github_egress import github_blob_resolver
+
+                    api = self.policy.get("api.github.com", {})
+                    addresses = api.get("addresses", []) if api.get("profile") == "full_dlp" else []
+                    resolver = github_blob_resolver(
+                        req.path, req.headers.get("authorization", ""), addresses[0] if addresses else None, LIMIT
+                    )
+                if resolver is not None:
+                    rule = await asyncio.to_thread(
+                        inspect_body,
+                        profile,
+                        req.raw_content or b"",
+                        req.headers.get("content-encoding", ""),
+                        git_push,
+                        media_type,
+                        resolver,
+                    )
+                else:
+                    rule = inspect_body(
+                        profile, req.raw_content or b"", req.headers.get("content-encoding", ""), git_push, media_type
+                    )
                 if not rule and self.github_policy and req.host in ("github.com", "api.github.com"):
                     if not self.github_policy(req.host, req.method, req.path, req.headers.fields, media_type, req.content or b""):
                         rule = "github-git-only"
@@ -212,6 +233,7 @@ class Guard:
                 self.ready.add(flow.client_conn.id)
                 flow.response = None
         except Exception:
+            logging.exception("Egress inspection failed")
             self.refuse(flow, "not-inspected", media_type)
 
     def responseheaders(self, flow):

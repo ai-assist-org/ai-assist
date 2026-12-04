@@ -97,6 +97,8 @@ The full tree is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#code-map).
   in the selected operator policy. The coding-agent example lives under `examples/`.
   With `github_git_only`, keep repository writes on inspected Git. Test GitHub
   collaboration routes and parsed GraphQL operations before allowing new writes.
+  Resolve thin-pack blob bases through the pinned GitHub API, verify their Git
+  object IDs and scan reconstructed content; refuse bases that cannot be inspected.
   With `--egress-subnet`, provision service names on the network namespace
   owners. Workloads inherit their hosts files on Podman.
 - Sandbox profile Dockerfiles must not set `USER` (it breaks

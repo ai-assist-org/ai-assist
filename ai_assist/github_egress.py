@@ -1,7 +1,14 @@
 """Allow GitHub collaboration while reserving repository writes for inspected Git."""
 
+import base64
+import http.client
 import json
+import logging
+import os
 import re
+import socket
+import ssl
+from collections.abc import Callable
 from urllib.parse import parse_qsl, unquote
 
 from graphql import FieldNode, FragmentDefinitionNode, GraphQLError, OperationDefinitionNode, OperationType, parse
@@ -53,6 +60,69 @@ _METHOD_HEADERS = {
     b"x-original-url",
     b"x-rewrite-url",
 }
+
+
+class _PinnedGitHubConnection(http.client.HTTPSConnection):
+    def __init__(self, address: str) -> None:
+        context = ssl.create_default_context(cafile=os.environ.get("SSL_CERT_FILE"))
+        super().__init__("api.github.com", timeout=5, context=context)
+        self.address = address
+        self._ssl_context = context
+
+    def connect(self) -> None:
+        sock = socket.create_connection((self.address, 443), self.timeout)
+        self.sock = self._ssl_context.wrap_socket(sock, server_hostname=self.host)
+
+
+def _api_authorization(authorization: str) -> str:
+    if not authorization.lower().startswith("basic "):
+        return authorization
+    try:
+        token = base64.b64decode(authorization.split(" ", 1)[1], validate=True).partition(b":")[2]
+        return "Bearer " + token.decode("ascii") if token else ""
+    except ValueError, UnicodeDecodeError:
+        return ""
+
+
+def github_blob_resolver(
+    target: str, authorization: str, address: str | None, limit: int
+) -> Callable[[bytes], tuple[int, bytes] | None] | None:
+    """Fetch a thin pack's existing GitHub blob from the pinned API endpoint."""
+    match = re.fullmatch(r"/([\w.-]+)/([\w.-]+)/git-receive-pack", target, re.ASCII)
+    if not match or not address:
+        return None
+    owner, repo = match[1], match[2].removesuffix(".git")
+    if not repo or owner in (".", "..") or repo in (".", ".."):
+        return None
+    cache: dict[bytes, tuple[int, bytes] | None] = {}
+    auth = _api_authorization(authorization)
+
+    def resolve(ref: bytes) -> tuple[int, bytes] | None:
+        if ref in cache:
+            return cache[ref]
+        if len(cache) >= 64:
+            return None
+        conn = _PinnedGitHubConnection(address)
+        try:
+            headers = {"Accept": "application/vnd.github.raw+json", "User-Agent": "ai-assist-egress"}
+            if auth:
+                headers["Authorization"] = auth
+            conn.request("GET", f"/repos/{owner}/{repo}/git/blobs/{ref.hex()}", headers=headers)
+            response = conn.getresponse()
+            if response.status != 200 or int(response.getheader("Content-Length", "0")) > limit:
+                result = None
+            else:
+                body = response.read(limit + 1)
+                result = (3, body) if len(body) <= limit else None
+        except OSError, ValueError, http.client.HTTPException:
+            logging.getLogger(__name__).exception("GitHub blob lookup failed")
+            result = None
+        finally:
+            conn.close()
+        cache[ref] = result
+        return result
+
+    return resolve
 
 
 def _unique_keys(pairs: list) -> dict:

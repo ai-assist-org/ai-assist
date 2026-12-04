@@ -260,18 +260,24 @@ with httpx.stream('GET', 'https://model.test/events',timeout=4) as response:
     assert 'data: last' in list(lines)
 """)
         client("""
-import subprocess,tempfile,os
+import subprocess,tempfile,os,random
 with tempfile.TemporaryDirectory() as root:
     os.chdir(root)
     def git(*args,check=True):
         return subprocess.run(['git',*args],check=check,capture_output=True,text=True)
+    remote = 'https://fixture:fixture-token@github.com/team/repo.git'
     git('init');git('config','user.name','fixture');git('config','user.email','fixture@example.test')
-    git('commit','--allow-empty','-m','public');git('push','https://github.com/team/repo.git','HEAD:refs/heads/main')
+    git('commit','--allow-empty','-m','public');git('push',remote,'HEAD:refs/heads/main')
+    payload = random.Random(72).randbytes(65536)
+    open('file','wb').write(payload);git('add','file');git('commit','-m','add fixture blob')
+    git('push',remote,'HEAD:refs/heads/main')
+    open('file','wb').write(payload[:-1]+b'X');git('add','file');git('commit','-m','update fixture blob')
+    git('push',remote,'HEAD:refs/heads/main')
     open('file','w').write('CILAB-123');git('add','file');git('commit','-m','second')
-    r=git('push','https://github.com/team/repo.git','HEAD:refs/heads/main',check=False)
+    r=git('push',remote,'HEAD:refs/heads/main',check=False)
     assert r.returncode and 'internal-ticket' in r.stderr and 'CILAB-123' not in r.stderr,r.stderr
     open('file','w').write('public replacement');git('add','file');git('commit','--amend','--no-edit')
-    git('push','https://github.com/team/repo.git','HEAD:refs/heads/main')
+    git('push',remote,'HEAD:refs/heads/main')
 """)
         audit = (instance / "audit/egress.jsonl").read_text()
         assert "CILAB-123" not in audit and "AKIA" not in audit
