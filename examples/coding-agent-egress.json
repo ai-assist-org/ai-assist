@@ -33,5 +33,5 @@
   },
   "dci_github_tools": false,
   "github_git_only": true,
-  "agent_guidance": "Use internal Jira tickets for research. Describe the technical change in your own words and omit internal ticket keys and links from code, documentation, commits, pull requests, and review comments. When publishing a GitHub branch, use git -c pack.window=0 -c pack.depth=0 push --no-thin so the egress proxy receives a self-contained pack. After a publication refusal, correct the rejected content or report it as blocked. Verify the remote head before reporting a change as published."
+  "agent_guidance": "Use internal Jira tickets for research. Describe the technical change in your own words and omit internal ticket keys and links from code, documentation, commits, pull requests, and review comments. Publish GitHub branches with normal git push commands. After a publication refusal, correct the rejected content or report it as blocked. Verify the remote head before reporting a change as published."
 }

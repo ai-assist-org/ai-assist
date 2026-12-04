@@ -1,5 +1,6 @@
 """Local HTTPS origin for the sandbox proxy integration test."""
 
+import base64
 import json
 import os
 import ssl
@@ -31,6 +32,12 @@ class Origin(BaseHTTPRequestHandler):
             with Path("/tmp/render-count").open("ab") as count:
                 count.write(b".")
         if path.startswith("/team/repo.git/"):
+            credential = base64.b64encode(b"fixture:fixture-token").decode()
+            if self.headers.get("Authorization") != f"Basic {credential}":
+                self.send_response(401)
+                self.send_header("WWW-Authenticate", 'Basic realm="fixture"')
+                self.end_headers()
+                return
             env = dict(
                 os.environ,
                 GIT_PROJECT_ROOT="/tmp",
@@ -48,6 +55,24 @@ class Origin(BaseHTTPRequestHandler):
             for line in header.decode().splitlines():
                 key, value = line.split(": ", 1)
                 self.send_header(key, value)
+        elif path.startswith("/repos/team/repo/git/blobs/"):
+            if self.headers.get("Authorization") != "Bearer fixture-token":
+                self.send_response(401)
+                self.end_headers()
+                return
+            sha = path.rsplit("/", 1)[-1]
+            blob = subprocess.run(
+                ["git", "--git-dir=/tmp/repo.git", "cat-file", "blob", sha],
+                capture_output=True,
+                check=False,
+            )
+            if blob.returncode:
+                self.send_response(404)
+                self.end_headers()
+                return
+            self.send_response(200)
+            body = blob.stdout
+            self.send_header("Content-Type", "application/octet-stream")
         elif path == "/v1/chat/completions":
             self.send_response(200)
             self.send_header("Content-Type", "application/json")

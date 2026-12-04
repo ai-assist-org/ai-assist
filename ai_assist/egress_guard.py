@@ -4,6 +4,7 @@ import hashlib
 import json
 import re
 import zlib
+from collections.abc import Callable
 from pathlib import Path
 from urllib.parse import unquote_to_bytes
 
@@ -16,6 +17,7 @@ PROFILES = {
     profile: {name: re.compile(pattern.encode()) for group in groups for name, pattern in _CONFIG[group].items()}
     for profile, groups in _CONFIG["profiles"].items()
 }
+GitBaseResolver = Callable[[bytes], tuple[int, bytes] | None]
 
 
 def _scan(body: bytes, profile: str) -> str | None:
@@ -74,7 +76,9 @@ def _apply_delta(base: bytes, delta: bytes, budget: int) -> bytes:
     return bytes(result)
 
 
-def _scan_pack(pack: bytes, diagnostics: dict[str, object] | None = None) -> str | None:  # noqa: PLR0911
+def _scan_pack(  # noqa: PLR0911
+    pack: bytes, diagnostics: dict[str, object] | None = None, base_resolver: GitBaseResolver | None = None
+) -> str | None:
     def reject(reason: str) -> str:
         if diagnostics is not None:
             diagnostics["scan_reason"] = reason
@@ -117,7 +121,22 @@ def _scan_pack(pack: bytes, diagnostics: dict[str, object] | None = None) -> str
                     return reject("ofs-delta-distance")
             base = offsets.get(start - distance)
         elif kind == 7:
-            base = refs.get(pack[pos : pos + 20])
+            base_ref = pack[pos : pos + 20]
+            base = refs.get(base_ref)
+            if base is None and base_resolver is not None:
+                candidate = base_resolver(base_ref)
+                if candidate is not None:
+                    base_kind, base_content = candidate
+                    if base_kind not in (1, 2, 3, 4) or len(base_content) > LIMIT:
+                        return reject("invalid-remote-base")
+                    header = (b"", b"commit", b"tree", b"blob", b"tag")[base_kind]
+                    object_id = hashlib.sha1(
+                        header + b" " + str(len(base_content)).encode() + b"\0" + base_content,
+                        usedforsecurity=False,
+                    ).digest()
+                    if object_id != base_ref:
+                        return reject("invalid-remote-base")
+                    base = candidate
             pos += 20
         if size > budget:
             if diagnostics is not None:
@@ -237,7 +256,12 @@ def _decode(body: bytes, encoding: str) -> bytes:
 
 
 def inspect_body(  # noqa: PLR0911
-    profile: str, body: bytes, encoding: str = "", git_push: bool = False, media_type: str = ""
+    profile: str,
+    body: bytes,
+    encoding: str = "",
+    git_push: bool = False,
+    media_type: str = "",
+    base_resolver: GitBaseResolver | None = None,
 ) -> str | None:
     if profile not in PROFILES or len(body) > LIMIT:
         return "not-inspected"
@@ -257,7 +281,7 @@ def inspect_body(  # noqa: PLR0911
                 return "not-inspected"
             if pack == b"":
                 return None
-            return _scan_pack(pack)
+            return _scan_pack(pack, base_resolver=base_resolver)
         if body and (media_type.endswith(("json", "+json")) or body.lstrip().startswith((b"{", b"["))):
             normalized = json.dumps(json.loads(body), ensure_ascii=False).encode()
             return _scan(normalized, profile)
@@ -280,7 +304,7 @@ def git_rejection(rule: str, body: bytes) -> bytes | None:
         return f"{len(data) + 4:04x}".encode() + data
 
     advice = (
-        "send a self-contained pack with git -c pack.window=0 -c pack.depth=0 push --no-thin so the proxy can inspect it"
+        "the proxy could not inspect a Git object; retry later or contact the sandbox operator"
         if rule == "not-inspected"
         else "remove the restricted content and amend the commit before pushing"
     )
