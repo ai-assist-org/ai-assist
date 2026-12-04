@@ -1,9 +1,10 @@
 import base64
+import hashlib
 import json
 
 import pytest
 
-from ai_assist.github_egress import github_blob_resolver, github_request_allowed, github_request_diagnostics
+from ai_assist.github_egress import github_object_resolver, github_request_allowed, github_request_diagnostics
 
 
 def test_thin_pack_blob_lookup_uses_pinned_api_and_git_credential(monkeypatch):
@@ -33,7 +34,7 @@ def test_thin_pack_blob_lookup_uses_pinned_api_and_git_credential(monkeypatch):
 
     monkeypatch.setattr("ai_assist.github_egress._PinnedGitHubConnection", Connection)
     credential = "Basic " + base64.b64encode(b"fixture:fixture-token").decode()
-    resolver = github_blob_resolver("/team/repo.git/git-receive-pack", credential, "192.0.2.10", 100)
+    resolver = github_object_resolver("/team/repo.git/git-receive-pack", credential, "192.0.2.10", 100)
     assert resolver is not None
     ref = bytes.fromhex("12" * 20)
     assert resolver(ref) == (3, b"remote base")
@@ -49,8 +50,66 @@ def test_thin_pack_blob_lookup_uses_pinned_api_and_git_credential(monkeypatch):
             },
         )
     ]
-    assert github_blob_resolver("/team/repo/git-receive-pack", "", "192.0.2.10", 100) is not None
-    assert github_blob_resolver("/team/repo.git/git-receive-pack", "", None, 100) is None
+    assert github_object_resolver("/team/repo/git-receive-pack", "", "192.0.2.10", 100) is not None
+    assert github_object_resolver("/team/repo.git/git-receive-pack", "", None, 100) is None
+
+
+def test_thin_pack_tree_lookup_reconstructs_verified_git_tree(monkeypatch):
+    blob = bytes.fromhex("a" * 40)
+    subtree = bytes.fromhex("b" * 40)
+    tree = b"100644 file.txt\0" + blob + b"40000 src\0" + subtree
+    ref = hashlib.sha1(b"tree " + str(len(tree)).encode() + b"\0" + tree, usedforsecurity=False).digest()
+    requests = []
+
+    class Response:
+        def __init__(self, status, body):
+            self.status = status
+            self.body = body
+
+        def getheader(self, name, default=""):
+            return default
+
+        def read(self, limit):
+            return self.body[:limit]
+
+    class Connection:
+        def __init__(self, address):
+            assert address == "192.0.2.10"
+
+        def request(self, method, target, headers):
+            requests.append((method, target, headers))
+            self.target = target
+
+        def getresponse(self):
+            if "/git/blobs/" in self.target:
+                return Response(404, b"")
+            return Response(
+                200,
+                json.dumps(
+                    {
+                        "sha": ref.hex(),
+                        "truncated": False,
+                        "tree": [
+                            {"path": "src", "mode": "040000", "type": "tree", "sha": subtree.hex()},
+                            {"path": "file.txt", "mode": "100644", "type": "blob", "sha": blob.hex()},
+                        ],
+                    }
+                ).encode(),
+            )
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr("ai_assist.github_egress._PinnedGitHubConnection", Connection)
+    resolver = github_object_resolver("/team/repo.git/git-receive-pack", "", "192.0.2.10", 1000)
+
+    assert resolver is not None
+    assert resolver(ref) == (2, tree)
+    assert len(requests) == 2
+    assert requests[0][1].endswith("/git/blobs/" + ref.hex())
+    assert requests[1][1].endswith("/git/trees/" + ref.hex())
+    assert resolver(ref) == (2, tree)
+    assert len(requests) == 2
 
 
 @pytest.mark.parametrize(

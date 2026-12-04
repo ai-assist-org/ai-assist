@@ -75,6 +75,23 @@ def test_thin_pack_resolves_and_scans_remote_base() -> None:
     assert inspect_body("full_dlp", body, git_push=True, base_resolver=lambda sha: (3, b"wrong")) == "not-inspected"
 
 
+def test_thin_pack_tree_base_is_resolved_before_content_scan() -> None:
+    base = b"100644 old\0" + b"a" * 20
+    ref = hashlib.sha1(b"tree " + str(len(base)).encode() + b"\0" + base, usedforsecurity=False).digest()
+    delta = bytes([len(base), len(base) + 1, 0x90, len(base), 1]) + b"x"
+    sensitive = b"CILAB-123"
+    pack = b"PACK" + (2).to_bytes(4) + (2).to_bytes(4)
+    pack += bytes([0x70 | len(delta)]) + ref + zlib.compress(delta)
+    pack += bytes([0x30 | len(sensitive)]) + zlib.compress(sensitive)
+    pack += hashlib.sha1(pack, usedforsecurity=False).digest()
+
+    assert inspect_body("full_dlp", b"0000" + pack, git_push=True) == "not-inspected"
+    assert (
+        inspect_body("full_dlp", b"0000" + pack, git_push=True, base_resolver=lambda sha: (2, base))
+        == "internal-ticket"
+    )
+
+
 def test_pack_with_many_small_objects_is_inspected() -> None:
     object_count = 100_000
     objects = b"\x30" + zlib.compress(b"")
