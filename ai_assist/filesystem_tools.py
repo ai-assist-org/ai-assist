@@ -17,7 +17,8 @@ from pathlib import Path
 from typing import Any
 
 from .audit import AUDIT_SINK_ENV, record_authorization_event
-from .config import AiAssistConfig, get_config_dir
+from .command_timeout import current_command_timeout_budget
+from .config import DEFAULT_COMMAND_TIMEOUT_MAX_SECONDS, AiAssistConfig, get_config_dir
 from .redaction import REDACT_CONFIG_FILE, filter_sensitive_env
 from .security import MCP_TOOL_DEFINITIONS_FILE
 
@@ -1689,6 +1690,9 @@ class FilesystemTools:
         self.confirm_tools = config.confirm_tools
         self.permission_mode = getattr(config, "permission_mode", "manual")
         self.default_permission_mode = self.permission_mode
+        self.command_timeout_max_seconds = getattr(
+            config, "command_timeout_max_seconds", DEFAULT_COMMAND_TIMEOUT_MAX_SECONDS
+        )
         self.workspace_root = Path.cwd().resolve()
         self.confirmation_callback: Callable[[str], Awaitable[bool]] | None = None
         self.path_confirmation_callback: Callable[[str], Awaitable[bool]] | None = None
@@ -2138,8 +2142,11 @@ class FilesystemTools:
                         },
                         "timeout": {
                             "type": "integer",
-                            "description": "Timeout in seconds (default: 30, max: 300)",
-                            "default": 30,
+                            "description": (
+                                "Timeout in seconds. Defaults to 30 for unattended commands, "
+                                "or to the AWL task's command_timeout. Explicit values are "
+                                f"honored in interactive mode too. Maximum: {self.command_timeout_max_seconds}."
+                            ),
                         },
                         "max_output_lines": {
                             "type": "integer",
@@ -3314,7 +3321,13 @@ class FilesystemTools:
         """Execute a command with allowlist enforcement"""
         command = args.get("command")
         working_dir = args.get("working_directory")
-        timeout = args.get("timeout", 30)
+        budget = current_command_timeout_budget()
+        if "timeout" in args:
+            timeout = args["timeout"]
+        elif budget is not None:
+            timeout = budget.default_timeout or 30
+        else:
+            timeout = None if self.confirmation_callback is not None else 30
 
         if not command:
             return "Error: command parameter is required"
@@ -3324,13 +3337,22 @@ class FilesystemTools:
             record_authorization_event("command-policy", error, "refused")
             return error
 
-        # In interactive mode (confirmation_callback set), no timeout -- the user
-        # can press Escape to interrupt like any normal interaction.
-        # In non-interactive mode, enforce a timeout to prevent runaway commands.
-        if self.confirmation_callback is not None:
-            timeout = None
-        else:
-            timeout = min(timeout, 300)  # Max 5 minutes
+        if timeout is not None:
+            if isinstance(timeout, bool) or not isinstance(timeout, int) or timeout <= 0:
+                return "Error: timeout must be a positive integer number of seconds."
+            if timeout > self.command_timeout_max_seconds:
+                return (
+                    f"Error: Requested timeout {timeout}s exceeds the configured maximum "
+                    f"of {self.command_timeout_max_seconds}s."
+                )
+            if budget is not None and (remaining := budget.remaining()) is not None:
+                available = max(0.0, remaining - 15)
+                if timeout > available:
+                    return (
+                        f"Error: Requested command timeout {timeout}s exceeds the task time available "
+                        f"({available:.0f}s after reserving 15s to report; {remaining:.0f}s remaining). "
+                        "Choose a shorter timeout or increase the AWL task max_time."
+                    )
 
         try:
             cwd = None
@@ -3349,6 +3371,11 @@ class FilesystemTools:
             )
 
         except TimeoutError:
-            return f"Error: Command timed out after {timeout} seconds. Use interactive mode for long-running commands."
+            remaining = budget.remaining() if budget is not None else None
+            task_time = f" Task time remaining: {remaining:.0f}s." if remaining is not None else ""
+            return (
+                f"Error: Command timed out after {timeout} seconds; its process group was stopped."
+                f"{task_time} Check command effects before retrying with a longer timeout."
+            )
         except Exception as e:
             return f"Error executing command: {str(e)}"

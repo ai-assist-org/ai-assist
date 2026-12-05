@@ -2462,6 +2462,26 @@ async def test_task_without_max_time_has_no_time_limit(mock_agent, runtime):
 
 
 @pytest.mark.asyncio
+async def test_awl_task_exposes_command_timeout_budget_only_during_query(mock_agent, runtime):
+    from ai_assist.command_timeout import current_command_timeout_budget
+
+    seen = []
+
+    async def query(*_args, **_kwargs):
+        budget = current_command_timeout_budget()
+        seen.append((budget.default_timeout, budget.max_time))
+        return "Done."
+
+    mock_agent.query.side_effect = query
+    await runtime.execute(
+        WorkflowNode(body=[TaskNode(task_id="checks", goal="Run checks.", max_time=900, command_timeout=120)])
+    )
+
+    assert seen == [(120, 900)]
+    assert current_command_timeout_budget() is None
+
+
+@pytest.mark.asyncio
 async def test_task_tool_calls_are_audited_with_script_and_task(mock_agent, tmp_path):
     import json
 

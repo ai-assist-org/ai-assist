@@ -17,6 +17,7 @@ if _project_env.exists():
     load_dotenv(_project_env)
 
 logger = logging.getLogger(__name__)
+DEFAULT_COMMAND_TIMEOUT_MAX_SECONDS = 900
 
 # Effort levels actually sent to the API.
 EffortLevel = Literal["low", "medium", "high", "xhigh", "max"]
@@ -476,6 +477,12 @@ class AiAssistConfig(BaseModel):
     default_query_timeout: int = Field(
         default_factory=lambda: int(os.getenv("AI_ASSIST_QUERY_TIMEOUT", "600")),
     )
+    command_timeout_max_seconds: int = Field(
+        default_factory=lambda: int(
+            os.getenv("AI_ASSIST_COMMAND_TIMEOUT_MAX", str(DEFAULT_COMMAND_TIMEOUT_MAX_SECONDS))
+        ),
+        gt=0,
+    )
 
     # jev (TypeSafe System One decision model) — optional, off unless a key is set.
     # Reachable via OpenRouter (default) or TypeSafe directly; both expose an
@@ -740,6 +747,9 @@ class AiAssistConfig(BaseModel):
                 else None
             ),
             default_query_timeout=int(os.getenv("AI_ASSIST_QUERY_TIMEOUT", "600")),
+            command_timeout_max_seconds=int(
+                os.getenv("AI_ASSIST_COMMAND_TIMEOUT_MAX", str(DEFAULT_COMMAND_TIMEOUT_MAX_SECONDS))
+            ),
             jev_api_key=os.getenv("AI_ASSIST_JEV_API_KEY"),
             jev_api_url=os.getenv("AI_ASSIST_JEV_URL", "https://openrouter.ai/api/v1/systemone"),
             jev_model=os.getenv("AI_ASSIST_JEV_MODEL", "~typesafe/jev-latest"),

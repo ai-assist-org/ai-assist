@@ -7,6 +7,7 @@ import time
 
 import pytest
 
+from ai_assist.command_timeout import command_timeout_budget
 from ai_assist.config import AiAssistConfig
 from ai_assist.filesystem_tools import FilesystemTools
 
@@ -101,6 +102,57 @@ async def test_timed_out_command_is_killed_with_its_children(tmp_path):
 
     assert "timed out" in result
     assert not _running(marker)
+
+
+@pytest.mark.asyncio
+async def test_explicit_timeout_is_honored_in_interactive_mode(tmp_path):
+    tools = _tools(tmp_path)
+
+    async def approve_all(_message):
+        return True
+
+    tools.confirmation_callback = approve_all
+    result = await tools.execute_tool("execute_command", {"command": "sleep 2", "timeout": 1})
+    assert "timed out after 1" in result
+
+
+@pytest.mark.asyncio
+async def test_awl_default_timeout_and_agent_retry(tmp_path):
+    tools = _tools(tmp_path)
+    with command_timeout_budget(default_timeout=1, max_time=30):
+        first = await tools.execute_tool("execute_command", {"command": "sleep 2"})
+        second = await tools.execute_tool("execute_command", {"command": "sleep 2", "timeout": 3})
+    assert "timed out after 1" in first
+    assert "Exit code: 0" in second
+
+
+@pytest.mark.asyncio
+async def test_command_timeout_rejected_when_longer_than_remaining_task_time(tmp_path, monkeypatch):
+    tools = _tools(tmp_path)
+    with command_timeout_budget(default_timeout=20, max_time=45) as budget:
+        monkeypatch.setattr(budget, "started_at", budget.started_at - 20)
+        result = await tools.execute_tool("execute_command", {"command": "echo hello", "timeout": 20})
+    assert "exceeds" in result
+    assert "remaining" in result
+    assert "hello" not in result
+
+
+def test_command_budget_excludes_approval_wait(monkeypatch):
+    with command_timeout_budget(default_timeout=20, max_time=45) as budget:
+        monkeypatch.setattr(budget, "started_at", budget.started_at - 20)
+        before = budget.remaining()
+        budget.exclude_elapsed(10)
+        assert budget.remaining() == pytest.approx(before + 10, abs=0.1)
+
+
+@pytest.mark.asyncio
+async def test_command_timeout_rejects_invalid_or_over_ceiling(tmp_path):
+    tools = _tools(tmp_path)
+    for value in (0, -1, True, "10"):
+        result = await tools.execute_tool("execute_command", {"command": "echo hello", "timeout": value})
+        assert "positive integer" in result
+    result = await tools.execute_tool("execute_command", {"command": "echo hello", "timeout": 901})
+    assert "maximum" in result
 
 
 @pytest.mark.asyncio

@@ -30,6 +30,7 @@ from mcp.client.extension import NotificationBinding
 
 from .action_tools import ActionTools
 from .audit import AuditLogger, audited_call, record_authorization_event
+from .command_timeout import current_command_timeout_budget
 from .config import NO_TIME_LIMIT, AiAssistConfig, MCPChannelConfig, MCPServerConfig, get_config_dir
 from .effort import effort_output_config
 from .event_source_mcp import EVENT_NOTIFICATION_METHOD, MCPEventEnvelope
@@ -2115,7 +2116,10 @@ class AiAssistAgent:
         try:
             yield
         finally:
-            self._timeout_pause_seconds += time.monotonic() - paused_start
+            paused_seconds = time.monotonic() - paused_start
+            self._timeout_pause_seconds += paused_seconds
+            if budget := current_command_timeout_budget():
+                budget.exclude_elapsed(paused_seconds)
             self._timeout_paused = False
 
     @asynccontextmanager
@@ -2128,6 +2132,7 @@ class AiAssistAgent:
         the section (the AWL tasks) keep their own budgets. Nests safely.
         """
         now = time.monotonic()
+        started_at = now
         newly_exempt = [d for d in range(self._query_depth) if d not in self._timeout_exempt_since]
         for depth in newly_exempt:
             self._timeout_exempt_since[depth] = now
@@ -2135,6 +2140,8 @@ class AiAssistAgent:
             yield
         finally:
             now = time.monotonic()
+            if newly_exempt and (budget := current_command_timeout_budget()):
+                budget.exclude_elapsed(now - started_at)
             for depth in newly_exempt:
                 started = self._timeout_exempt_since.pop(depth)
                 self._timeout_exempt_credit[depth] = self._timeout_exempt_credit.get(depth, 0.0) + now - started

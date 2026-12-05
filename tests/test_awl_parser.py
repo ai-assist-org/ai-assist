@@ -469,6 +469,25 @@ def test_parse_task_with_max_time():
     assert task.max_time == 1800
 
 
+def test_parse_task_with_command_timeout():
+    script = "@start\n@task checks max_time=900 command_timeout=120\nGoal: Run checks.\n@end\n@end"
+    task = AWLParser(script).parse().body[0]
+    assert task.command_timeout == 120
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "nope"])
+def test_parse_task_rejects_invalid_command_timeout(value):
+    script = f"@start\n@task checks command_timeout={value}\nGoal: Run checks.\n@end\n@end"
+    with pytest.raises(ParseError, match="command_timeout"):
+        AWLParser(script).parse()
+
+
+def test_parse_task_rejects_command_timeout_exceeding_task_time():
+    script = "@start\n@task checks max_time=120 command_timeout=120\nGoal: Run checks.\n@end\n@end"
+    with pytest.raises(ParseError, match="command_timeout"):
+        AWLParser(script).parse()
+
+
 def test_parse_task_with_max_tool_calls_and_max_time():
     script = "@start\n@task t1 @no-kg max_tool_calls=200 max_time=1200\nGoal: Do.\n@end\n@end"
     result = AWLParser(script).parse()

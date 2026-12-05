@@ -133,7 +133,7 @@ Goal: Determine how the system initializes using only source code evidence.
 
 ---
 
-## max_tool_calls=N and max_time=N
+## max_tool_calls=N, max_time=N and command_timeout=N
 
 `max_tool_calls` overrides the default tool call budget (100) for a single task.
 The budget is soft: when it is reached, the agent is told to wrap up and gets up to
@@ -141,6 +141,15 @@ The budget is soft: when it is reached, the agent is told to wrap up and gets up
 
 `max_time` sets a wall-clock budget, in seconds, for a single task. Without it, a
 task has no time limit (only a stalled model connection is cut off).
+
+`command_timeout` sets the starting timeout for `internal__execute_command` calls
+inside the task. It must be positive and less than `max_time` when both are set.
+Without it, unattended AWL commands start with 30 seconds. The agent can request
+a longer timeout on an individual call, up to the configured command ceiling
+(`AI_ASSIST_COMMAND_TIMEOUT_MAX`, 900 seconds by default). A requested timeout
+that exceeds the task's remaining time, after reserving 15 seconds to report,
+is rejected before the command starts. After a timeout the command process
+group is stopped; inspect any side effects before retrying with more time.
 
 When either budget runs out, the agent is not cut off mid-work: it gets one final
 turn in which it can only call `internal__finish_task`, to report success with what
@@ -150,7 +159,7 @@ Use this when a task may need many tool calls, such as running a detailed analys
 
 Example:
 
-@task analyze_and_report max_tool_calls=200 max_time=1800
+@task analyze_and_report max_tool_calls=200 max_time=1800 command_timeout=120
 Goal: Run a root cause analysis on the job and create a Jira ticket.
 Expose: jira_ticket
 @end
@@ -248,7 +257,7 @@ Tasks represent **objectives for the agent**.
 
 Syntax:
 
-@task <task_id> [hints...] [max_tool_calls=N] [max_time=N] [model=<model_name>] [effort=<level>]
+@task <task_id> [hints...] [max_tool_calls=N] [max_time=N] [command_timeout=N] [model=<model_name>] [effort=<level>]
 ...
 @end
 
