@@ -203,6 +203,7 @@ class _GraphBuilder:
             "hints": node.hints,
             "max_tool_calls": node.max_tool_calls,
             "max_time": node.max_time,
+            "command_timeout": node.command_timeout,
             "expose": node.expose,
         }
         self._add_node(
@@ -535,6 +536,7 @@ _RENDER_JS = r"""
     if (data.hints && data.hints.length) h += '<div class="tt-field"><strong>Hints:</strong> ' + data.hints.map(function(x) { return '<span class="tt-tag">' + esc(x) + '</span>'; }).join(' ') + '</div>';
     if (data.max_tool_calls != null) h += '<div class="tt-field"><strong>Max tool calls:</strong> ' + data.max_tool_calls + '</div>';
     if (data.max_time != null) h += '<div class="tt-field"><strong>Max time:</strong> ' + data.max_time + 's</div>';
+    if (data.command_timeout != null) h += '<div class="tt-field"><strong>Command timeout:</strong> ' + data.command_timeout + 's</div>';
     if (data.expose && data.expose.length) h += '<div class="tt-field tt-expose"><strong>Expose:</strong> ' + data.expose.join(', ') + '</div>';
     tooltip.innerHTML = h;
     tooltip.classList.remove('hidden');

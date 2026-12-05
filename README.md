@@ -884,7 +884,8 @@ Expose: handler_summary
 Task parameters:
 - `@no-kg`, `@no-history`, `@continue-on-failure` — context and error handling hints
 - `max_tool_calls=N` — override tool call budget (default: 100)
-- `max_time=N` — override timeout in seconds (default: 600)
+- `max_time=N` — task time budget in seconds (unlimited when omitted)
+- `command_timeout=N` — starting timeout in seconds for commands in this task; the agent can request longer on a later call if task time remains
 - `model=<level>` — capability level for this task: `low`, `medium`, `high`, or `default` (omitting `model=` uses `default`, the session model); each maps to a concrete model via `AI_ASSIST_MODEL_LOW`/`_MEDIUM`/`_HIGH`, falling back to `AI_ASSIST_MODEL`; `default` and `high` fall back to each other; validated at load time
 - `effort=<level>` — request effort for this task: `low`, `medium`, `high`, `xhigh`, `max`, or `no` (send none); inherits the configured effort when omitted
 
@@ -1002,7 +1003,7 @@ Search priority: Tavily > Brave > Exa > Perplexity > SearXNG > DuckDuckGo. Fetch
 - `create_directory` - Create directories
 - `list_directory` - List directory contents or recursively find names (long format, sorting, depth and result limits)
 - `path_stat` - Check exact paths or globs for existence, type and size
-- `execute_command` - Execute bash commands; output limits (`max_output_lines`, `from_end`, `max_line_chars`) replace `| head`, `| tail` and `| cut` without hiding the exit code, one-time hints steer output reduction and inline data transforms to native tools, and a pipeline whose last command succeeds while an earlier one failed is reported
+- `execute_command` - Execute bash commands with an optional `timeout` in seconds; omitted timeout is 30 seconds for unattended commands, unlimited for interactive commands, or the AWL task's `command_timeout`. Explicit timeouts work in both modes. The maximum is `AI_ASSIST_COMMAND_TIMEOUT_MAX` (900 seconds by default). A command that cannot fit in its AWL task's remaining `max_time` is rejected before starting. Output limits (`max_output_lines`, `from_end`, `max_line_chars`) replace `| head`, `| tail` and `| cut` without hiding the exit code, one-time hints steer output reduction and inline data transforms to native tools, and a pipeline whose last command succeeds while an earlier one failed is reported
 
 ### MCP Server Tools
 

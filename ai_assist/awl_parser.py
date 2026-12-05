@@ -153,6 +153,16 @@ class AWLParser:
         if max_time_match:
             max_time = int(max_time_match.group(1))
 
+        command_timeout = None
+        for part in parts[2:]:
+            if part.startswith("command_timeout="):
+                value = part.removeprefix("command_timeout=")
+                if not value.isdecimal() or int(value) <= 0:
+                    raise ParseError(self._pos + 1, "command_timeout must be a positive integer")
+                command_timeout = int(value)
+        if command_timeout is not None and max_time is not None and command_timeout >= max_time:
+            raise ParseError(self._pos + 1, "command_timeout must be less than max_time")
+
         # Extract model=<name> (optional)
         model = None
         model_match = re.search(r"model=([\w.\-]+)", line)
@@ -210,6 +220,7 @@ class AWLParser:
             expose=expose,
             max_tool_calls=max_tool_calls,
             max_time=max_time,
+            command_timeout=command_timeout,
             model=model,
             effort=effort,
         )

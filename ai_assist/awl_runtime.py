@@ -25,6 +25,7 @@ from .awl_ast import (
     WorkflowNode,
 )
 from .awl_expressions import AWLExpressionEvaluator
+from .command_timeout import command_timeout_budget
 from .config import EFFORT_SETTINGS, NO_TIME_LIMIT
 from .filesystem_tools import extract_command_names
 from .jev_client import JevError, jev_configured, jev_decide, noul, noul_probability
@@ -634,14 +635,15 @@ class AWLRuntime:
                 stopped_early: QueryIncompleteError | None = None
                 try:
                     with self._audit_task_context(task.task_id):
-                        response = await self._agent.query(
-                            prompt,
-                            max_turns=max_turns,
-                            progress_callback=callback,
-                            max_time_seconds=task.max_time or NO_TIME_LIMIT,
-                            raise_on_api_error=True,
-                            raise_on_incomplete=True,
-                        )
+                        with command_timeout_budget(task.command_timeout, task.max_time):
+                            response = await self._agent.query(
+                                prompt,
+                                max_turns=max_turns,
+                                progress_callback=callback,
+                                max_time_seconds=task.max_time or NO_TIME_LIMIT,
+                                raise_on_api_error=True,
+                                raise_on_incomplete=True,
+                            )
                 except QueryIncompleteError as e:
                     stopped_early = e
                     response = str(e)
