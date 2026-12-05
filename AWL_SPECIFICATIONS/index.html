@@ -1285,18 +1285,26 @@ Goal: Analyze the repository structure without using previous conclusions.
 Goal: Determine how the system initializes using only source code evidence.
 @end</p>
 <hr />
-<h2 id="max_tool_callsn-and-max_timen">max_tool_calls=N and max_time=N<a class="headerlink" href="#max_tool_callsn-and-max_timen" title="Permanent link">&para;</a></h2>
+<h2 id="max_tool_callsn-max_timen-and-command_timeoutn">max_tool_calls=N, max_time=N and command_timeout=N<a class="headerlink" href="#max_tool_callsn-max_timen-and-command_timeoutn" title="Permanent link">&para;</a></h2>
 <p><code>max_tool_calls</code> overrides the default tool call budget (100) for a single task.
 The budget is soft: when it is reached, the agent is told to wrap up and gets up to
 50% more tool calls.</p>
 <p><code>max_time</code> sets a wall-clock budget, in seconds, for a single task. Without it, a
 task has no time limit (only a stalled model connection is cut off).</p>
+<p><code>command_timeout</code> sets the starting timeout for <code>internal__execute_command</code> calls
+inside the task. It must be positive and less than <code>max_time</code> when both are set.
+Without it, unattended AWL commands start with 30 seconds. The agent can request
+a longer timeout on an individual call, up to the configured command ceiling
+(<code>AI_ASSIST_COMMAND_TIMEOUT_MAX</code>, 900 seconds by default). A requested timeout
+that exceeds the task's remaining time, after reserving 15 seconds to report,
+is rejected before the command starts. After a timeout the command process
+group is stopped; inspect any side effects before retrying with more time.</p>
 <p>When either budget runs out, the agent is not cut off mid-work: it gets one final
 turn in which it can only call <code>internal__finish_task</code>, to report success with what
 it has or failure with what is missing.</p>
 <p>Use this when a task may need many tool calls, such as running a detailed analysis before creating a ticket.</p>
 <p>Example:</p>
-<p>@task analyze_and_report max_tool_calls=200 max_time=1800
+<p>@task analyze_and_report max_tool_calls=200 max_time=1800 command_timeout=120
 Goal: Run a root cause analysis on the job and create a Jira ticket.
 Expose: jira_ticket
 @end</p>
@@ -1392,7 +1400,7 @@ Goal: Clean up temporary files. Not critical if this fails.
 <h1 id="tasks">Tasks<a class="headerlink" href="#tasks" title="Permanent link">&para;</a></h1>
 <p>Tasks represent <strong>objectives for the agent</strong>.</p>
 <p>Syntax:</p>
-<p>@task <task_id> [hints...] [max_tool_calls=N] [max_time=N] [model=<model_name>] [effort=<level>]
+<p>@task <task_id> [hints...] [max_tool_calls=N] [max_time=N] [command_timeout=N] [model=<model_name>] [effort=<level>]
 ...
 @end</p>
 <p>Example:</p>
