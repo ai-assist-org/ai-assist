@@ -221,6 +221,19 @@ async def test_path_stat_reports_files_directories_and_missing_paths(tools, tree
     assert f"[MISSING] {tree / 'missing'}" in out
 
 
+async def test_agent_dispatches_path_stat_to_filesystem_tools(tree, isolate_config_dir):
+    from ai_assist.agent import AiAssistAgent
+
+    agent = AiAssistAgent(AiAssistConfig(anthropic_api_key="test", mcp_servers={}, allowed_paths=[str(tree)]))
+    await agent.connect_to_servers()
+
+    assert "internal__path_stat" in {tool["name"] for tool in agent.available_tools}
+    out = await agent._execute_tool("internal__path_stat", {"paths": [str(tree / "app.log"), str(tree / "missing")]})
+
+    assert f"[FILE] {tree / 'app.log'}" in out
+    assert f"[MISSING] {tree / 'missing'}" in out
+
+
 async def test_path_stat_expands_globs_with_a_result_cap(tools, tree):
     out = await path_stat(tools, paths=[str(tree / "src" / "*.py")], glob=True, max_results=1)
 

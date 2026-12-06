@@ -3314,6 +3314,7 @@ class AiAssistAgent:
                     "search_in_file",
                     "create_directory",
                     "list_directory",
+                    "path_stat",
                     "write_file",
                     "edit_file",
                     "execute_command",
