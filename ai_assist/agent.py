@@ -575,6 +575,7 @@ class AiAssistAgent:
         self.synthesis_engine = SynthesisEngine(self)
         self.system_prompt_builder = SystemPromptBuilder(self)
         self.available_tools: list[dict] = []
+        self._internal_tool_routes: dict[str, tuple[Any, bool]] = {}
         self.available_prompts: dict[str, dict] = {}  # {server_name: {prompt_name: Prompt}}
         self.available_resources: dict[str, list] = {}  # {server_name: [Resource, ...]}
         self.available_resource_templates: dict[str, list] = {}  # {server_name: [ResourceTemplate, ...]}
@@ -741,96 +742,7 @@ class AiAssistAgent:
             except Exception as e:
                 logger.exception("Failed to connect to %s: %s", server_name, e)
 
-        # Add introspection tools for self-awareness
-        introspection_tool_defs = self.introspection_tools.get_tool_definitions()
-        if introspection_tool_defs:
-            self.available_tools.extend(introspection_tool_defs)
-            console_print(f"✓ Added {len(introspection_tool_defs)} introspection tools (self-awareness)")
-
-        # Add knowledge management tools
-        if self.knowledge_tools:
-            knowledge_tool_defs = self.knowledge_tools.get_tool_definitions()
-            if knowledge_tool_defs:
-                self.available_tools.extend(knowledge_tool_defs)
-                console_print(f"✓ Added {len(knowledge_tool_defs)} knowledge management tools")
-
-        # Add KG query tools
-        if self.kg_query_tools:
-            kg_query_tool_defs = self.kg_query_tools.get_tool_definitions()
-            if kg_query_tool_defs:
-                self.available_tools.extend(kg_query_tool_defs)
-                console_print(f"✓ Added {len(kg_query_tool_defs)} KG query tools")
-
-        # Add internal report tools
-        report_tool_defs = self.report_tools.get_tool_definitions()
-        if report_tool_defs:
-            self.available_tools.extend(report_tool_defs)
-            console_print(f"✓ Added {len(report_tool_defs)} internal report tools")
-
-        # Add internal schedule management tools
-        # Add internal filesystem tools
-        filesystem_tool_defs = self.filesystem_tools.get_tool_definitions()
-        if filesystem_tool_defs:
-            self.available_tools.extend(filesystem_tool_defs)
-            console_print(f"✓ Added {len(filesystem_tool_defs)} filesystem tools")
-
-        # Add schedule action tools
-        schedule_action_tool_defs = self.schedule_action_tools.get_tool_definitions()
-        if schedule_action_tool_defs:
-            self.available_tools.extend(schedule_action_tool_defs)
-            console_print(f"✓ Added {len(schedule_action_tool_defs)} schedule action tools")
-
-        # Add unified action tools (event-driven scheduling)
-        action_tool_defs = self.action_tools.get_tool_definitions()
-        if action_tool_defs:
-            self.available_tools.extend(action_tool_defs)
-            console_print(f"✓ Added {len(action_tool_defs)} action tools")
-
-        # Add goal tools (autonomous agent goals)
-        goal_tool_defs = self.goal_tools.get_tool_definitions()
-        if goal_tool_defs:
-            self.available_tools.extend(goal_tool_defs)
-            console_print(f"✓ Added {len(goal_tool_defs)} goal tools")
-
-        # Add background task tools (if manager was set by TUI)
-        if self.background_task_tools:
-            bg_tool_defs = self.background_task_tools.get_tool_definitions()
-            if bg_tool_defs:
-                self.available_tools.extend(bg_tool_defs)
-                console_print(f"✓ Added {len(bg_tool_defs)} background task tools")
-
-        # Add script execution tools if enabled
-        script_tool_defs = self.script_execution_tools.get_tool_definitions()
-        if script_tool_defs:
-            self.available_tools.extend(script_tool_defs)
-            console_print(f"✓ Added {len(script_tool_defs)} script execution tools (SECURITY: enabled)")
-
-        # Add think tool (planning/reasoning scratchpad)
-        think_tool_defs = self.think_tool.get_tool_definitions()
-        self.available_tools.extend(think_tool_defs)
-
-        # Add the transform tool (short Python payloads over a file, instead of python3 -c / awk)
-        self.available_tools.extend(self.transform_tools.get_tool_definitions())
-
-        # Add JSON query tool (requires jq installed)
-        json_tool_defs = self.json_tools.get_tool_definitions()
-        if json_tool_defs:
-            self.available_tools.extend(json_tool_defs)
-            console_print(f"✓ Added {len(json_tool_defs)} JSON query tools (jq)")
-        else:
-            logger.warning("jq not found — install jq to enable JSON query tool")
-
-        # Add jev decision tools (only when jev is configured)
-        if jev_configured(self.config):
-            jev_tool_defs = self.jev_tools.get_tool_definitions()
-            self.available_tools.extend(jev_tool_defs)
-            console_print(f"✓ Added {len(jev_tool_defs)} jev decision tools (decide/choose/score)")
-
-        # Add web tools (web_fetch keyless; web_search only when a provider is configured)
-        web_tool_defs = self.web_tools.get_tool_definitions()
-        if web_tool_defs:
-            self.available_tools.extend(web_tool_defs)
-            console_print(f"✓ Added {len(web_tool_defs)} web tools (search/fetch)")
+        self._register_builtin_tools(advertise=True)
 
         # Load installed skills
         self.skills_manager.load_installed_skills()
@@ -846,6 +758,63 @@ class AiAssistAgent:
 
         # Show event source status
         self._print_event_source_status()
+
+    def _builtin_tool_providers(self) -> list[tuple[Any, str, bool, bool]]:
+        providers: list[tuple[Any, str, bool, bool]] = [
+            (self.introspection_tools, "introspection tools (self-awareness)", False, True),
+        ]
+        if self.knowledge_tools:
+            providers.append((self.knowledge_tools, "knowledge management tools", False, True))
+        if self.kg_query_tools:
+            providers.append((self.kg_query_tools, "KG query tools", False, True))
+        providers.extend(
+            [
+                (self.report_tools, "internal report tools", False, True),
+                (self.filesystem_tools, "filesystem tools", False, True),
+                (self.schedule_action_tools, "schedule action tools", True, True),
+                (self.action_tools, "action tools", True, True),
+                (self.goal_tools, "goal tools", False, True),
+            ]
+        )
+        if self.background_task_tools:
+            providers.append((self.background_task_tools, "background task tools", False, True))
+        providers.extend(
+            [
+                (self.script_execution_tools, "script execution tools (SECURITY: enabled)", False, True),
+                (self.think_tool, "", False, True),
+                (self.transform_tools, "", False, True),
+                (self.json_tools, "JSON query tools (jq)", False, True),
+            ]
+        )
+        if jev_configured(self.config):
+            providers.append((self.jev_tools, "jev decision tools (decide/choose/score)", False, True))
+        providers.extend(
+            [
+                (self.web_tools, "web tools (search/fetch)", False, True),
+                (self.task_result_tool, "", False, False),
+            ]
+        )
+        return providers
+
+    def _register_builtin_tools(self, *, advertise: bool) -> None:
+        routes: dict[str, tuple[Any, bool]] = {}
+        seen: set[str] = set()
+        for provider, label, use_full_name, offered in self._builtin_tool_providers():
+            definitions = provider.get_tool_definitions()
+            for definition in definitions:
+                name = definition["name"]
+                if name in seen:
+                    raise ValueError(f"Duplicate built-in tool name: {name}")
+                seen.add(name)
+                if name.startswith("internal__"):
+                    routes[name] = (provider, use_full_name)
+            if advertise and offered:
+                self.available_tools.extend(definitions)
+                if definitions and label:
+                    console_print(f"✓ Added {len(definitions)} {label}")
+                elif provider is self.json_tools and not definitions:
+                    logger.warning("jq not found — install jq to enable JSON query tool")
+        self._internal_tool_routes = routes
 
     def _print_event_source_status(self):
         """Print event source configuration status during startup."""
@@ -3308,95 +3277,17 @@ class AiAssistAgent:
         # Handle internal tools (report management, schedule management, filesystem, etc.)
         if server_name == "internal":
             try:
-                # Route to appropriate internal tool handler
-                filesystem_tools = [
-                    "read_file",
-                    "search_in_file",
-                    "create_directory",
-                    "list_directory",
-                    "write_file",
-                    "edit_file",
-                    "execute_command",
-                ]
-
-                script_tools = ["execute_skill_script"]
-                think_tools = ["think"]
-                json_tool_names = ["json_query"]
-                transform_tool_names = ["transform"]
-                jev_tool_names = ["jev_decide", "jev_choose", "jev_score"]
-                web_tool_names = ["web_search", "web_fetch"]
-                schedule_action_tools = ["schedule_action"]
-                action_tools = [
-                    "create_action",
-                    "list_actions",
-                    "update_action",
-                    "delete_action",
-                    "enable_action",
-                    "get_action",
-                    "get_action_status",
-                ]
-                knowledge_tools = [
-                    "save_knowledge",
-                    "search_knowledge",
-                    "trigger_synthesis",
-                    "run_kg_synthesis",
-                    "expire_knowledge",
-                ]
-                kg_query_tool_names = [
-                    "kg_recent_changes",
-                    "kg_late_discoveries",
-                    "kg_discovery_lag_stats",
-                    "kg_entity_context",
-                    "kg_stats",
-                    "kg_snapshot",
-                    "kg_knowledge_health",
-                ]
-
-                if original_tool_name in filesystem_tools:
-                    result_text = await self.filesystem_tools.execute_tool(original_tool_name, arguments)
-                elif original_tool_name in script_tools:
-                    result_text = await self.script_execution_tools.execute_tool(original_tool_name, arguments)
-                elif original_tool_name in think_tools:
-                    result_text = await self.think_tool.execute_tool(original_tool_name, arguments)
-                elif original_tool_name == "finish_task":
-                    result_text = await self.task_result_tool.execute_tool(original_tool_name, arguments)
-                elif original_tool_name in json_tool_names:
-                    result_text = await self.json_tools.execute_tool(original_tool_name, arguments)
-                elif original_tool_name in transform_tool_names:
-                    result_text = await self.transform_tools.execute_tool(original_tool_name, arguments)
-                elif original_tool_name in jev_tool_names:
-                    result_text = await self.jev_tools.execute_tool(original_tool_name, arguments)
-                elif original_tool_name in web_tool_names:
-                    result_text = await self.web_tools.execute_tool(original_tool_name, arguments)
-                elif original_tool_name in schedule_action_tools:
-                    result_text = await self.schedule_action_tools.execute_tool(
-                        f"internal__{original_tool_name}", arguments
-                    )
-                elif original_tool_name in knowledge_tools:
-                    if self.knowledge_tools:
-                        result_text = await self.knowledge_tools.execute_tool(original_tool_name, arguments)
-                    else:
-                        result_text = "Error: Knowledge tools not available (knowledge graph disabled)"
-                elif original_tool_name in kg_query_tool_names:
-                    if self.kg_query_tools:
-                        result_text = await self.kg_query_tools.execute_tool(original_tool_name, arguments)
-                    else:
-                        result_text = "Error: KG query tools not available (knowledge graph disabled)"
-                elif original_tool_name in action_tools:
-                    result_text = await self.action_tools.execute_tool(f"internal__{original_tool_name}", arguments)
-                elif original_tool_name in (
-                    "run_background",
-                    "list_background_tasks",
-                    "get_background_task",
-                    "cancel_background_task",
-                ):
-                    if self.background_task_tools:
-                        result_text = await self.background_task_tools.execute_tool(original_tool_name, arguments)
-                    else:
-                        result_text = "Error: Background tasks not available (only in interactive mode)"
-                else:
-                    # Default to report tools
-                    result_text = await self.report_tools.execute_tool(original_tool_name, arguments)
+                route = self._internal_tool_routes.get(tool_name)
+                if route is None:
+                    self._register_builtin_tools(advertise=False)
+                    route = self._internal_tool_routes.get(tool_name)
+                if route is None:
+                    error_msg = f"Error: Unknown internal tool: {tool_name}"
+                    self._audit_tool_call(tool_name, arguments, error_msg, success=False)
+                    return error_msg
+                provider, use_full_name = route
+                provider_name = tool_name if use_full_name else original_tool_name
+                result_text = await provider.execute_tool(provider_name, arguments)
 
                 result_text = self.redactor.redact(result_text)
 
