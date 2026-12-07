@@ -1,4 +1,4 @@
-FROM registry.fedoraproject.org/fedora:44@sha256:297110caddf523473d9b74d44bbbeb8fcd23975054078b8dbbd5eeb72a24403c
+FROM registry.fedoraproject.org/fedora:44@sha256:cf8ee9c9b81ace2c8f9d8d61508bbced7deba4c98d683b5635633c2f8c796bf7
 
 RUN dnf install -y \
         python3.14 python3.14-pip \
