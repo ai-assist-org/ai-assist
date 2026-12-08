@@ -18,33 +18,69 @@ models:
       AI_ASSIST_API_KEY: ${ENMAAS_API_KEY}
       AI_ASSIST_MODEL: claude-sonnet-5-5
 
-  - name: enmaas-glm-5-3
-    env:
+  # EnMaaS-hosted open-weight candidates, each pinned to an explicit effort
+  # level. Effort is part of the model configuration, not a detail: on published
+  # coding ladders a model gains 3-7 points between low and max and the ranking
+  # flips (Inkling 2 Small 15.6% at low vs DeepSeek 17.3%, but 22.6% at max vs
+  # DeepSeek 20.2%). An unpinned row would compare whatever the provider's chat
+  # template defaults to, which differs per model.
+  #
+  # vLLM max_model_len is 1048576 (input + output combined). The 65536 output
+  # reserve is conservative: model-published caps are DeepSeek V4.1 Flash
+  # 393216, GLM 5.3 131072, and no separate cap for Muse Spark / Inkling.
+  # GLM 5.3 was previously capped at 262144 here; the endpoint accepts a
+  # 1048576-token request, so it uses the same window as the others.
+  - name: enmaas-glm-5-3-low
+    env: &enmaas-glm-5-3
       ANTHROPIC_BASE_URL: https://api.enmaas.devshift.net
       AI_ASSIST_API_KEY: ${ENMAAS_API_KEY}
       AI_ASSIST_MODEL: rits/zai-org/glm-5-3
-      AI_ASSIST_MODEL_MAX_TOKENS: "65536"
-      AI_ASSIST_MODEL_CONTEXT_WINDOW: "262144"
-
-  # vLLM max_model_len is 1048576 (input + output combined).
-  - name: enmaas-deepseek-v4-1-flash
-    env:
-      ANTHROPIC_BASE_URL: https://api.enmaas.devshift.net
-      AI_ASSIST_API_KEY: ${ENMAAS_API_KEY}
-      AI_ASSIST_MODEL: rits/deepseek-ai/DeepSeek-V4.1-Flash-1017
-      AI_ASSIST_MODEL_MAX_TOKENS: "65536"
-      AI_ASSIST_MODEL_CONTEXT_WINDOW: "983040"
-
-  # Same model at low effort. AI_ASSIST_EFFORT is set too because the repo .env
-  # has AI_ASSIST_EFFORT=no, which currently wins over the AI_ASSIST_MODEL suffix.
-  - name: enmaas-deepseek-v4-1-flash-low
-    env:
-      ANTHROPIC_BASE_URL: https://api.enmaas.devshift.net
-      AI_ASSIST_API_KEY: ${ENMAAS_API_KEY}
-      AI_ASSIST_MODEL: rits/deepseek-ai/DeepSeek-V4.1-Flash-1017:low
       AI_ASSIST_EFFORT: low
       AI_ASSIST_MODEL_MAX_TOKENS: "65536"
       AI_ASSIST_MODEL_CONTEXT_WINDOW: "983040"
+  - name: enmaas-glm-5-3-high
+    env: {<<: *enmaas-glm-5-3, AI_ASSIST_EFFORT: high}
+  - name: enmaas-glm-5-3-max
+    env: {<<: *enmaas-glm-5-3, AI_ASSIST_EFFORT: max}
+
+  - name: enmaas-deepseek-v4-1-flash-low
+    env: &enmaas-deepseek-v4-1-flash
+      ANTHROPIC_BASE_URL: https://api.enmaas.devshift.net
+      AI_ASSIST_API_KEY: ${ENMAAS_API_KEY}
+      AI_ASSIST_MODEL: rits/deepseek-ai/DeepSeek-V4.1-Flash-1017
+      AI_ASSIST_EFFORT: low
+      AI_ASSIST_MODEL_MAX_TOKENS: "65536"
+      AI_ASSIST_MODEL_CONTEXT_WINDOW: "983040"
+  - name: enmaas-deepseek-v4-1-flash-high
+    env: {<<: *enmaas-deepseek-v4-1-flash, AI_ASSIST_EFFORT: high}
+  - name: enmaas-deepseek-v4-1-flash-max
+    env: {<<: *enmaas-deepseek-v4-1-flash, AI_ASSIST_EFFORT: max}
+
+  - name: enmaas-muse-spark-low
+    env: &enmaas-muse-spark
+      ANTHROPIC_BASE_URL: https://api.enmaas.devshift.net
+      AI_ASSIST_API_KEY: ${ENMAAS_API_KEY}
+      AI_ASSIST_MODEL: rits/meta-models/Muse-Spark-Open-816B-A42B-NVFP4
+      AI_ASSIST_EFFORT: low
+      AI_ASSIST_MODEL_MAX_TOKENS: "65536"
+      AI_ASSIST_MODEL_CONTEXT_WINDOW: "983040"
+  - name: enmaas-muse-spark-high
+    env: {<<: *enmaas-muse-spark, AI_ASSIST_EFFORT: high}
+  - name: enmaas-muse-spark-max
+    env: {<<: *enmaas-muse-spark, AI_ASSIST_EFFORT: max}
+
+  - name: enmaas-inkling-2-small-low
+    env: &enmaas-inkling-2-small
+      ANTHROPIC_BASE_URL: https://api.enmaas.devshift.net
+      AI_ASSIST_API_KEY: ${ENMAAS_API_KEY}
+      AI_ASSIST_MODEL: rits/thinkingmachines/Inkling-2-Small
+      AI_ASSIST_EFFORT: low
+      AI_ASSIST_MODEL_MAX_TOKENS: "65536"
+      AI_ASSIST_MODEL_CONTEXT_WINDOW: "983040"
+  - name: enmaas-inkling-2-small-high
+    env: {<<: *enmaas-inkling-2-small, AI_ASSIST_EFFORT: high}
+  - name: enmaas-inkling-2-small-max
+    env: {<<: *enmaas-inkling-2-small, AI_ASSIST_EFFORT: max}
 
   - name: openai-gpt-5
     env:

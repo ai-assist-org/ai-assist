@@ -177,6 +177,10 @@ def test_vertex_default_opus_45():
         # RITS via the EnMaaS gateway: its vLLM reports max_model_len=1048576 and accepts
         # max_tokens=384000; the name's capitals must not defeat the lookup.
         ("rits/deepseek-ai/DeepSeek-V4.1-Flash-1017", 384000, 1048576),
+        # EnMaaS-hosted open-weight models: 1M shared window, conservative 64K output reserve.
+        ("rits/zai-org/glm-5-3", 65536, 1048576),
+        ("rits/meta-models/Muse-Spark-Open-816B-A42B-NVFP4", 65536, 1048576),
+        ("rits/thinkingmachines/Inkling-2-Small", 65536, 1048576),
         ("z-ai/glm-5.3-flash", 131072, 1048576),
         ("z-ai/glm-4.7-flash", 117964, 200000),
     ],

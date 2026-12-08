@@ -405,8 +405,10 @@ class AiAssistAgent:
         "claude-3-opus-20240229": 4096,
         "claude-3-sonnet-20240229": 4096,
         "claude-3-haiku-20240307": 4096,
-        # GLM 5.3, hosted via the EnMaaS gateway
+        # Open-weight models hosted via the EnMaaS gateway
         "rits/zai-org/glm-5-3": 65536,
+        "rits/meta-models/Muse-Spark-Open-816B-A42B-NVFP4": 65536,
+        "rits/thinkingmachines/Inkling-2-Small": 65536,
         # Via OpenRouter (limits from its model list). DeepSeek's cap is the lowest
         # across the providers OpenRouter may route to; other V4 variants are
         # matched by name in get_max_tokens.
@@ -435,8 +437,10 @@ class AiAssistAgent:
         "claude-3-opus": 200000,
         "claude-3-sonnet": 200000,
         "claude-3-haiku": 200000,
-        # GLM 5.3, hosted via the EnMaaS gateway
-        "rits/zai-org/glm-5-3": 262144,
+        # Open-weight models hosted via the EnMaaS gateway (vLLM max_model_len=1048576)
+        "rits/zai-org/glm-5-3": 1048576,
+        "muse-spark": 1048576,
+        "inkling-2-small": 1048576,
         # Via OpenRouter (limits from its model list)
         "deepseek-v4": 1048576,
         "glm-5.3-flash": 1048576,
