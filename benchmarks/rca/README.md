@@ -73,6 +73,67 @@ Results land in `results/<job_id>/<timestamp>/`: one subdirectory per model
 (`report.md`, `response.md`, `meta.json` with duration/cost/token usage/judge
 scores) plus a top-level `comparison.md` summary table.
 
+## Reasoning effort is part of the model configuration
+
+Every `enmaas-*` open-weight entry is pinned to an explicit effort level and
+named `<model>-<low|high|max>` (`AI_ASSIST_EFFORT` in its `env`). There is no
+unpinned row on purpose: the provider's default is model-specific (DeepSeek's
+chat template defaults to `high`, Inkling's card numbers are published at
+~`xhigh`), so an unpinned comparison silently measures different amounts of
+reasoning. Effort is not a rounding detail — on published coding ladders a
+model gains 3–7 points from low to max and the ranking can flip: Inkling 2
+Small scores 15.6% at low (below DeepSeek's 17.3%) but 22.6% at max (above
+DeepSeek's 20.2%).
+
+The EnMaaS gateway honours `output_config.effort` end to end: `low`, `high`
+and `max` return 200 on all four open-weight models, and an invalid level is
+rejected by vLLM with a `literal_error` on `body.output_config.effort`, so the
+parameter is not silently dropped.
+
+```bash
+# Effort ladder for one model
+uv run python run_comparison.py --models \
+  enmaas-deepseek-v4-1-flash-low,enmaas-deepseek-v4-1-flash-high,enmaas-deepseek-v4-1-flash-max -v
+```
+
+## Findings: effort ladder on job `d47dd2ec` (2026-12-08)
+
+Four EnMaaS open-weight candidates × `low`/`high`/`max` on one job, judged by
+`claude-haiku-4-5`. `avg` is the 7-criterion mean; "root cause" is the
+consensus check's verdict against the registry-tag-expiry explanation nine
+runs independently reached.
+
+| model | effort | avg | root cause | duration | tool calls | tokens |
+|---|---|---|---|---|---|---|
+| DeepSeek V4.1 Flash | low | 1.86 | same, shallower chain | 382s | 71 | 3.4M |
+| DeepSeek V4.1 Flash | high | **2.00** | same | 512s | 92 | 6.0M |
+| DeepSeek V4.1 Flash | max | 2.00 | same | 679s | 112 | 12.4M |
+| GLM 5.3 | low | 1.86 | same | 247s | 23 | 2.2M |
+| GLM 5.3 | high | **2.00** | same | 649s | 54 | 4.6M |
+| GLM 5.3 | max | 2.00 | same | 1066s | 62 | 8.4M |
+| Muse Spark Open | low | 2.00 | **wrong** (PR bug) | 66s | 8 | 0.2M |
+| Muse Spark Open | high | **2.00** | same | 235s | 37 | 4.7M |
+| Muse Spark Open | max | — | **no report** (stream timeout) | — | — | — |
+| Inkling 2 Small | low | **2.00** | same | 63s | 15 | 1.1M |
+| Inkling 2 Small | high | 1.86 | same | 318s | 54 | 16.3M |
+| Inkling 2 Small | max | 1.86 | same | 541s | 83 | 28.9M |
+
+Three things this run shows:
+
+1. **The rubric saturates.** 10 of 11 reports scored ≥1.86, including a
+   66-second, 8-tool-call report that blamed the PR under test. The
+   discriminating signal is the consensus check, not the score — read the
+   outlier line before the table.
+2. **More effort does not buy accuracy here.** Best effort is `high` for
+   DeepSeek and GLM, `low` for Inkling, `high` for Muse. `max` never beat
+   `high` and cost 1.2–1.8× the tokens. Inkling is inverted: low is both its
+   best and cheapest, while high/max lose `must_gather_usage` and burn
+   16–29M tokens.
+3. **A fast, confident, wrong report is the failure mode to watch.** Muse
+   Spark Open at low effort is the only run that diverged, and at max effort
+   it never produced a report ("model stream timed out waiting for
+   progress"). It is a tool-orchestration model, not an RCA model.
+
 ## Options
 
 ```

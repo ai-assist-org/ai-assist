@@ -27,8 +27,11 @@ MODEL_PRICING: dict[str, tuple[float, float, float, float]] = {
     "claude-3-5-sonnet": (3.00, 15.00, 3.75, 0.30),
     "claude-3-opus": (15.00, 75.00, 18.75, 1.50),
     "claude-3-haiku": (0.25, 1.25, 0.3125, 0.025),
-    # GLM 5.3, hosted via the EnMaaS gateway — approved open-weight model, no usage cost
+    # Open-weight models hosted via the EnMaaS gateway — approved, no usage cost
     "rits/zai-org/glm-5-3": (0.0, 0.0, 0.0, 0.0),
+    "rits/deepseek-ai/DeepSeek-V4.1-Flash-1017": (0.0, 0.0, 0.0, 0.0),
+    "rits/meta-models/Muse-Spark-Open-816B-A42B-NVFP4": (0.0, 0.0, 0.0, 0.0),
+    "rits/thinkingmachines/Inkling-2-Small": (0.0, 0.0, 0.0, 0.0),
 }
 
 _SUFFIX_RE = re.compile(r"[-@](20\d{6}|default|latest)$")
