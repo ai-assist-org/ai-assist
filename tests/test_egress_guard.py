@@ -1,6 +1,8 @@
 import gzip
 import hashlib
+import json
 import os
+import re
 import zlib
 from pathlib import Path
 
@@ -27,6 +29,20 @@ from ai_assist.filesystem_tools import FilesystemTools
 )
 def test_inspection_profiles(profile: str, body: bytes, rule: str | None) -> None:
     assert inspect_body(profile, gzip.compress(body), "gzip") == rule
+
+
+@pytest.mark.parametrize("profile", ["secrets_only", "full_dlp"])
+def test_api_secret_does_not_match_inside_disk_filename(profile: str) -> None:
+    filename = b"machine-config/01-disk-" + b"a" * 28 + b".yaml"
+    assert inspect_body(profile, filename) is None
+    assert inspect_body(profile, b"api_key=sk-" + b"a" * 28) == "api-secret"
+
+
+def test_coding_agent_api_secret_policy_has_same_boundary() -> None:
+    policy = json.loads((Path(__file__).parents[1] / "examples/coding-agent-egress.json").read_text())
+    pattern = re.compile(policy["credentials"]["api-secret"].encode())
+    assert pattern.search(b"machine-config/01-disk-" + b"a" * 28 + b".yaml") is None
+    assert pattern.search(b"Bearer sk-ant-api03-" + b"a" * 28)
 
 
 def test_invalid_encoding_refused() -> None:

@@ -23,7 +23,7 @@
   "credentials": {
     "aws-key": "(?:AKIA|ASIA)[0-9A-Z]{16}",
     "github-token": "(?:gh[pousr]_[a-zA-Z0-9_]{36,}|github_pat_[a-zA-Z0-9_]{22,})",
-    "api-secret": "sk-[A-Za-z0-9_-]{20,}",
+    "api-secret": "(?<![A-Za-z0-9_-])sk-[A-Za-z0-9_-]{20,}",
     "private-key": "-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY"
   },
   "identifiers": {
