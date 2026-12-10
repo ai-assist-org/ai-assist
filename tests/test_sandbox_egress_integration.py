@@ -139,6 +139,15 @@ def test_inspected_egress(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
         "environment": {"GOCACHE": "/tmp/gocache", "GOTOOLCHAIN": "local"},
         "entrypoint": ["go", "run", "/ech.go"],
     }
+    for name, owner, port in (
+        ("agent-peer", "ai-assist-network", 8765),
+        ("litellm-peer", "litellm-network", 8766),
+    ):
+        stack["services"][name] = {
+            "image": DEFAULT_IMAGE,
+            "network_mode": f"service:{owner}",
+            "entrypoint": ["python3.14", "-m", "http.server", str(port), "--bind", "0.0.0.0"],
+        }
     manifest.write_text(yaml.safe_dump(stack))
     compose = _compose_cmd(instance)
 
@@ -153,6 +162,35 @@ def test_inspected_egress(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
 
     try:
         run("up", "-d", "origin", "egress-proxy", "ai-assist-network", "litellm-network")
+        run("up", "-d", "agent-peer", "litellm-peer")
+        client("""
+import time, urllib.request
+for _ in range(20):
+    try:
+        assert urllib.request.urlopen('http://litellm:8766/', timeout=1).status == 200
+        break
+    except OSError:
+        time.sleep(.1)
+else: raise AssertionError('agent cannot reach litellm on an arbitrary internal port')
+""")
+        peer = run(
+            "exec",
+            "-T",
+            "litellm-network",
+            "python3.14",
+            "-c",
+            """
+import time, urllib.request
+for _ in range(20):
+    try:
+        assert urllib.request.urlopen('http://ai-assist:8765/', timeout=1).status == 200
+        break
+    except OSError:
+        time.sleep(.1)
+else: raise AssertionError('sidecar cannot reach agent on an arbitrary internal port')
+""",
+        )
+        assert peer.returncode == 0
         upstream_ip = run(
             "exec", "-T", "origin", "python3.14", "-c", "import socket;print(socket.gethostbyname('origin'))"
         ).stdout.strip()

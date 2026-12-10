@@ -658,7 +658,9 @@ An operator-provided JSON file in the same format is also accepted. With
 neither option the allowlist is empty. Init resolves configured hosts to public IPv4 addresses and prepares
 the embedding cache before starting the isolated stack. Rootless network
 guards own the workload network namespaces and record refused direct packets
-before the kernel rejects them. SSH-agent and host D-Bus mounts are incompatible
+before the kernel rejects them. Containers in the same sandbox instance can
+communicate directly on any port; external traffic still follows the egress
+policy. SSH-agent and host D-Bus mounts are incompatible
 with this mode. The host kernel must provide `nfnetlink_queue`. On an internal
 network without DNS (such as RHEL 8 Podman CNI), pass
 `--egress-subnet=10.89.1.0/24` at init. Choose a private IPv4 subnet unused
