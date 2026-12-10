@@ -49,6 +49,10 @@ class Queue:
         self.sock = socket.socket(fileno=checked(self.lib.nfq_fd(self.handle)))
         self.source = os.environ["WORKLOAD"]
         self.peers = json.loads(os.environ["PEERS"])
+        self.internal_peers = set(json.loads(os.environ.get("INTERNAL_PEERS", "[]"))) | set(self.peers.values()) | {
+            "ai-assist",
+            self.source,
+        }
         self.dns_names = set(json.loads(os.environ["DNS_NAMES"]))
 
     def decide(self, queue, msg, data, context):
@@ -65,7 +69,6 @@ class Queue:
                 host = socket.inet_ntop(socket.AF_INET6, packet[24:40])
                 proto, offset = packet[6], 40
             port = int.from_bytes(packet[offset + 2 : offset + 4]) if proto in (6, 17) else None
-            peer = self.peers.get(str(port)) if proto == 6 else None
             allowed = False
             if self.number == 43:
                 start = offset + (8 if proto == 17 else (packet[offset + 12] >> 4) * 4 + 2)
@@ -83,11 +86,14 @@ class Queue:
                     if not allowed:
                         # A DNS label can itself contain a credential.
                         host = "<unlisted-dns>"
-            elif peer:
-                try:
-                    allowed = host in socket.gethostbyname_ex(peer)[2]
-                except socket.gaierror:
-                    pass
+            else:
+                for peer in self.internal_peers:
+                    try:
+                        if host in socket.gethostbyname_ex(peer)[2]:
+                            allowed = True
+                            break
+                    except socket.gaierror:
+                        continue
             if not allowed:
                 append_line(
                     Path("/audit/egress.jsonl"),

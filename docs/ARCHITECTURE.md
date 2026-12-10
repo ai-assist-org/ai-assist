@@ -233,7 +233,8 @@ policy directory includes the parser and its license.
 Allowlists, CA private keys and egress audit records live outside the workspace.
 Each workload joins the namespace of a separate rootless network guard.
 Only that guard has NET_ADMIN there. Its nftables queues inspect outbound
-DNS and new connections. Direct packets to unauthorized destinations reach
+DNS and new connections. Packets addressed to another service in the same
+instance are allowed on any port. Direct packets to unauthorized destinations reach
 a dummy interface route, are audited, and are rejected in the output hook.
 If the queue consumer is unavailable the kernel drops queued packets.
 Internal DNS aliases for allowed hosts point direct HTTPS clients to a

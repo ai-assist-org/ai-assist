@@ -159,6 +159,13 @@ class TestBuildCompose:
             assert services[name]["network_mode"] == f"service:{name}-network"
             assert list(services[f"{name}-network"]["networks"]) == ["mcp-net"]
 
+    def test_all_workloads_can_reach_internal_peers(self) -> None:
+        services = _build_compose({"egress-proxy", "dci", "litellm"})["services"]
+        expected = {"ai-assist", "dci-mcp-server", "litellm", "egress-proxy"}
+        for name in ("ai-assist", "dci-mcp-server", "litellm"):
+            peers = services[f"{name}-network"]["environment"]["INTERNAL_PEERS"]
+            assert set(json.loads(peers)) == expected
+
     def test_marks_ai_assist_container_as_sandboxed(self):
         env = _build_compose(set())["services"]["ai-assist"]["environment"]
         assert env["AI_ASSIST_SANDBOX"] == "true"

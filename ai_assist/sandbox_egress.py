@@ -62,6 +62,7 @@ def proxy_service(workloads: dict, hosts: list[str]) -> dict:
     }
     peers["443"] = "egress-proxy"
     dns_names = sorted({*workloads, *hosts, "egress-proxy"})
+    internal_peers = json.dumps([*workloads, "egress-proxy"])
     for name, workload in list(workloads.items()):
         owner = f"{name}-network"
         workload.pop("networks")
@@ -74,7 +75,12 @@ def proxy_service(workloads: dict, hosts: list[str]) -> dict:
             "image": "ai-assist-sandbox:latest",
             "user": "0:0",
             "entrypoint": ["python3.14", "-B", "/guard/network_guard.py"],
-            "environment": {"WORKLOAD": name, "PEERS": json.dumps(peers), "DNS_NAMES": json.dumps(dns_names)},
+            "environment": {
+                "WORKLOAD": name,
+                "PEERS": json.dumps(peers),
+                "INTERNAL_PEERS": internal_peers,
+                "DNS_NAMES": json.dumps(dns_names),
+            },
             "volumes": ["./egress/guard:/guard:ro,z", "./audit:/audit:rw,z"],
             "networks": {"mcp-net": {"aliases": [name]}},
             "cap_drop": ["ALL"],
