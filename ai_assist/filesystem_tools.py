@@ -833,6 +833,10 @@ def allowlist_entry_from_segment(segment: str) -> str | None:
     `docker ps`), or the bare name of a command without arguments (`whoami`):
     an entry that matches the approved command again without allowing more.
     `wc -l f` gets none: "wc f" would never match it, "wc" would allow any wc.
+
+    Python invocations are entry-gated by what they run, not by their argv (see
+    _gate_code_execution), so a module or script run saves the same entry that
+    gate saves (`python3 -m json.tool`, `python3 <resolved script path>`).
     """
     try:
         tokens = shlex.split(segment)
@@ -845,6 +849,10 @@ def allowlist_entry_from_segment(segment: str) -> str | None:
     if idx >= len(tokens):
         return None
     parts = [_resolve_command_token(tokens[idx])]
+    if _PYTHON_NAME.match(parts[0]):
+        entry = _code_execution_entry(parts[0], _python_invocation(tokens[idx + 1 :]) or "")
+        if entry is not None:
+            return entry if is_valid_allowlist_entry(entry) else None
     nxt = idx + 1
     while nxt < len(tokens) and len(parts) < 3 and _SUBCOMMAND.match(tokens[nxt]):
         parts.append(tokens[nxt])
@@ -2576,8 +2584,10 @@ class FilesystemTools:
         """
         rejected: list[str] = []
         for effective in _effective_segments(full_command):
-            # Check if any allowlist entry is a prefix of the effective tokens
-            if not any(effective[: len(entry.split())] == entry.split() for entry in self.allowed_commands):
+            # _entry_matches: also "<interpreter> <script path>" entries, by
+            # resolved path, so a saved entry sticks for the same file (see
+            # _is_script_allowlisted).
+            if not any(_entry_matches(entry, effective) for entry in self.allowed_commands):
                 rejected.append(effective[0])
         return rejected
 
@@ -2648,7 +2658,7 @@ class FilesystemTools:
                 else:
                     effective.append(_resolve_command_token(t))
 
-            matched = any(effective[: len(e.split())] == e.split() for e in self.allowed_commands)
+            matched = any(_entry_matches(e, effective) for e in self.allowed_commands)
             if matched:
                 continue
 

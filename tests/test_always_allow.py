@@ -71,6 +71,42 @@ async def test_always_on_a_module_saves_the_module_invocation(workdir):
 
 
 @pytest.mark.asyncio
+async def test_always_on_a_module_without_python_in_the_allowlist_saves_the_module(workdir):
+    tools = _tools(workdir, commands=())
+    _, entry = await _question_and_entry(tools, "python3 -m json.tool --help")
+    assert entry == "python3 -m json.tool"
+
+
+@pytest.mark.asyncio
+async def test_always_on_a_script_without_python_in_the_allowlist_saves_the_resolved_path(workdir):
+    tools = _tools(workdir, commands=())
+    _, entry = await _question_and_entry(tools, "python3 tools/hello.py --flag")
+    assert entry == f"python3 {workdir / 'tools' / 'hello.py'}"
+
+
+@pytest.mark.asyncio
+async def test_saved_module_entry_runs_the_module_without_asking_again(workdir):
+    """Answering "always" saved the module: the same command must not prompt again."""
+    _, entry = await _question_and_entry(_tools(workdir, commands=()), "python3 -m json.tool --help")
+    assert entry is not None
+
+    later = _tools(workdir, commands=(entry,))  # next run, nobody to ask
+    result = await later.execute_tool("execute_command", {"command": "python3 -m json.tool --help"})
+    assert "Exit code: 0" in result, result
+
+
+@pytest.mark.asyncio
+async def test_saved_script_entry_matches_the_script_invoked_by_relative_path(workdir):
+    entry = f"python3 {workdir / 'tools' / 'hello.py'}"
+    tools = _tools(workdir, commands=(entry,))
+
+    result = await tools.execute_tool("execute_command", {"command": "python3 tools/hello.py"})
+
+    assert "Exit code: 0" in result, result
+    assert "ok" in result
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("command", ["python3 -c 'print(1)'", "python3 - <<'EOF'\nprint(1)\nEOF"])
 async def test_arbitrary_code_cannot_be_allowed_permanently(workdir, command):
     tools = _tools(workdir)
