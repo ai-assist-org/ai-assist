@@ -34,6 +34,10 @@ function command_form(q,   c, n, w, i, form, subs) {
   }
   if (i > n) return "(unparsed)"
   form = w[i]; sub(/^[({]+/, "", form); sub(/.*\//, "", form)
+  # python -m <module>: the form names the module, like the allowlist entry
+  # "always allow" saves for it (python3 -m pytest, not all of python3)
+  if (form ~ /^python[0-9.]*$/ && w[i+1] == "-m" && w[i+2] ~ /^[A-Za-z_][A-Za-z0-9_.-]*$/)
+    form = form " -m " w[i+2]
   if (form ~ /^(git|gh|podman|docker|oc|kubectl|systemctl|journalctl|uv|dnf|apt|npm|pip|cargo|go|helm)$/) {
     subs = 0
     for (i++; i <= n && subs < 2; i++) {
@@ -63,6 +67,9 @@ function command_form(q,   c, n, w, i, form, subs) {
     form = q; sub(/ runs arbitrary code.*/, "", form); form = form " (arbitrary code)"
   } else if (q ~ /^[A-Za-z0-9._-]+ [^ ]+ execution: /) {
     form = q; sub(/: .*/, "", form)
+    if (form ~ /^python[0-9.]* module:[A-Za-z0-9_.-]+ execution$/) {
+      sub(/ module:/, " -m ", form); sub(/ execution$/, "", form)  # same form as the command line
+    }
   } else {
     form = command_form(q)
     split(form, fw, " ")

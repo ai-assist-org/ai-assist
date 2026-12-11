@@ -315,7 +315,9 @@
           awk), writes, deletes or reaches the network (rm, cp, curl...);
         * allowlist: a legitimate, recurring command or path the user
           always approves but that is not safe for everyone (their own
-          scripts, a specific database) — a candidate for their allowlists;
+          scripts, a specific database) — a candidate for their allowlists,
+          and the entry to propose is the form itself (e.g. python3 -m
+          pytest, one entry per module);
         * legit: the question is the right call.
       Keep the verdicts as prompt_verdicts, a list of
         {"signature","prompt","form","count","approved","always","denied","auto_denied","top_task","regression","verdict":"tool|false_positive|auto_approve|allowlist|legit","note":"<the internal tool, or why>"}.
