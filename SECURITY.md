@@ -322,7 +322,10 @@ Setting `PATH`, `LD_*`, `BASH_ENV`, `GIT_SSH_COMMAND`, `PYTHONPATH`,
 `NODE_OPTIONS` and similar variables (as a `VAR=value cmd` prefix, a bare
 assignment, via `env`, or with `export`/`declare`) would let an allowlisted
 name run another program. Such commands require confirmation and are rejected
-in non-interactive mode.
+in non-interactive mode. An allowlist entry may name the exact assignment and
+command (`PYTHONPATH=/x python3 -m tool`, saved by "always allow" on the
+confirmation prompt); entries only cover the plain `VAR=value cmd` prefix
+form, never assignments made via `env` or `export`.
 
 ### Parameter validation for `python` / `python3`
 

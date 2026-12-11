@@ -872,6 +872,54 @@ def _code_execution_entry(interpreter: str, marker: str) -> str | None:
     return None
 
 
+# An assignment whose value stays one token and cannot smuggle shell syntax
+# into an allowlist entry ($ and ~ expand, but nothing quotes or redirects).
+_ASSIGNMENT_ENTRY = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=[A-Za-z0-9_.~/:+=@%$-]*$")
+
+
+def _leading_assignments(tokens: list[str]) -> list[str]:
+    """The `VAR=value` tokens a segment starts with (others come via export/env)."""
+    idx = 0
+    while idx < len(tokens) and _ASSIGNMENT.match(tokens[idx]):
+        idx += 1
+    return tokens[:idx]
+
+
+def env_assignment_allowlist_entry(command: str) -> str | None:
+    """The entry "always allow" saves for an approved program-hijacking env
+    assignment: the leading assignments of the one segment that sets one, plus
+    the entry its command gets from allowlist_entry_from_segment (e.g.
+    "PYTHONPATH=/x python3 -m tool").
+
+    None when nothing should be saved: several segments set one, the assignment
+    is not a plain `VAR=value cmd` prefix (export/declare), or its value cannot
+    be mirrored in an entry.
+    """
+    hijacking: list[tuple[list[str], list[str]]] = []  # (assignments, rest of the command)
+    for segment in _split_shell_commands(command):
+        detected = _program_hijacking_assignments(segment)
+        if not detected:
+            continue
+        try:
+            tokens = shlex.split(segment)
+        except ValueError:
+            return None
+        assignments = _leading_assignments(tokens)
+        leading = {m.group(1) for a in assignments if (m := _ASSIGNMENT.match(a))}
+        if not assignments or leading != detected:
+            return None  # via env/export: no entry can mirror it
+        hijacking.append((assignments, tokens[len(assignments) :]))
+    if len(hijacking) != 1:
+        return None
+    assignments, rest = hijacking[0]
+    if not all(_ASSIGNMENT_ENTRY.match(a) for a in assignments):
+        return None
+    entry = allowlist_entry_from_segment(shlex.join(rest))
+    if entry is None:
+        return None
+    return " ".join([*assignments, entry])
+
+
 def compute_allowlist_prefix(command: str) -> str | None:
     """Compute a meaningful allowlist prefix from a command string.
 
@@ -2212,10 +2260,11 @@ class FilesystemTools:
     def allowlist_entry_for(self, question: str) -> str | None:
         """The allowlist entry that would permit what a question asked, for an "always allow" answer.
 
-        Recorded when the question is asked (see allowlist_entry_from_segment and
-        _code_execution_entry). None when nothing should be saved: arbitrary code
-        (python -c, stdin, awk programs), an entry that would allow more than
-        approved, or a question that is not about a command.
+        Recorded when the question is asked (see allowlist_entry_from_segment,
+        _code_execution_entry and env_assignment_allowlist_entry). None when
+        nothing should be saved: arbitrary code (python -c, stdin, awk
+        programs), an entry that would allow more than approved, or a question
+        that is not about a command.
         """
         return self._allowlist_entries.get(question)
 
@@ -2877,10 +2926,12 @@ class FilesystemTools:
                     return f"Error: {program_args} rejected by user."
 
             hijacked = ", ".join(sorted(_program_hijacking_assignments(command)))
-            if hijacked:
+            if hijacked and not self._is_env_assignment_allowlisted(command):
                 if self.confirmation_callback is None:
                     return f"Error: Setting {hijacked} changes which program runs; not allowed in non-interactive mode."
-                if not await self._ask_command(f"Set {hijacked} (changes which program runs): {command}"):
+                question = f"Set {hijacked} (changes which program runs): {command}"
+                self._allowlist_entries[question] = env_assignment_allowlist_entry(command)
+                if not await self._ask_command(question):
                     return f"Error: Setting {hijacked} rejected by user."
 
         for cmd_name, path_or_marker in _extract_command_argument_paths(command, working_dir):
@@ -3041,6 +3092,29 @@ class FilesystemTools:
             len(parts) >= 2 and tokens[: len(parts)] == parts
             for parts in (entry.split() for entry in self.allowed_commands)
         )
+
+    def _is_env_assignment_allowlisted(self, command: str) -> bool:
+        """Whether a saved "<assignments> <command>" entry (see
+        env_assignment_allowlist_entry) permits every hijacking assignment."""
+        for segment in _split_shell_commands(command):
+            detected = _program_hijacking_assignments(segment)
+            if not detected:
+                continue
+            try:
+                tokens = shlex.split(segment)
+            except ValueError:
+                tokens = segment.split()
+            assignments = _leading_assignments(tokens)
+            leading = {m.group(1) for a in assignments if (m := _ASSIGNMENT.match(a))}
+            if assignments and leading == detected:
+                effective = assignments + tokens[_strip_transparent_wrappers(tokens, len(assignments)) :]
+            else:
+                # set via env/export: only a whole-verb entry naming those exact
+                # tokens could permit it, and no entry is ever saved for it
+                effective = tokens
+            if not any(effective[: len(entry.split())] == entry.split() for entry in self.allowed_commands):
+                return False
+        return True
 
     @staticmethod
     def _load_command_env_allowlist() -> set[str]:

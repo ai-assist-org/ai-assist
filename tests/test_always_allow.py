@@ -106,6 +106,48 @@ async def test_saved_script_entry_matches_the_script_invoked_by_relative_path(wo
     assert "ok" in result
 
 
+# --- program-hijacking env assignments (PYTHONPATH=... cmd) ---
+
+_HIJACK_COMMAND = "PYTHONPATH=$HOME/src/mytool-cli python3 -m json.tool --help"
+_HIJACK_ENTRY = "PYTHONPATH=$HOME/src/mytool-cli python3 -m json.tool"
+
+
+@pytest.mark.asyncio
+async def test_always_on_an_env_assignment_saves_assignment_and_command(workdir):
+    tools = _tools(workdir, commands=("python3 -m json.tool",))
+    question, entry = await _question_and_entry(tools, _HIJACK_COMMAND)
+    assert question.startswith("Set PYTHONPATH")
+    assert entry == _HIJACK_ENTRY
+
+
+@pytest.mark.asyncio
+async def test_saved_env_assignment_entry_runs_the_command_without_asking(workdir):
+    """Non-interactive (nobody to ask) with the saved entry: runs instead of refusing."""
+    tools = _tools(workdir, commands=("python3 -m json.tool", _HIJACK_ENTRY))
+
+    result = await tools.execute_tool("execute_command", {"command": _HIJACK_COMMAND})
+
+    assert "Exit code: 0" in result, result
+
+
+@pytest.mark.asyncio
+async def test_env_assignment_entry_does_not_allow_another_value(workdir):
+    tools = _tools(workdir, commands=("python3 -m json.tool", _HIJACK_ENTRY))
+
+    question, entry = await _question_and_entry(tools, "PYTHONPATH=/tmp/other python3 -m json.tool --help")
+
+    assert question.startswith("Set PYTHONPATH")
+    assert entry == "PYTHONPATH=/tmp/other python3 -m json.tool"
+
+
+def test_unmirrorable_env_assignments_get_no_entry():
+    from ai_assist.filesystem_tools import env_assignment_allowlist_entry
+
+    assert env_assignment_allowlist_entry("export PYTHONPATH=/x python3 -m tool") is None
+    assert env_assignment_allowlist_entry("PYTHONPATH='a b' python3 -m tool") is None
+    assert env_assignment_allowlist_entry("PYTHONPATH=/x python3 -m tool && EDITOR=vim git commit") is None
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("command", ["python3 -c 'print(1)'", "python3 - <<'EOF'\nprint(1)\nEOF"])
 async def test_arbitrary_code_cannot_be_allowed_permanently(workdir, command):
