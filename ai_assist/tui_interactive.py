@@ -1249,14 +1249,18 @@ async def tui_interactive_mode(agent: AiAssistAgent, state_manager: StateManager
             # only the first line so the path resolves correctly.
             path_str = description.split("\n", 1)[0].replace("Access path: ", "")
             resolved_path = Path(path_str).resolve()
-            # For regular files, save the parent directory;
-            # for directories, save the directory itself
-            if resolved_path.is_file():
-                save_path = str(resolved_path.parent)
+            # For regular files, save the parent directory; for anything else,
+            # add_permanent_allowed_path falls back to the parent of a file
+            # being created and refuses what does not exist (a sed program
+            # prompted as a path is not an allowlist entry).
+            save_path = str(resolved_path.parent) if resolved_path.is_file() else str(resolved_path)
+            if agent.filesystem_tools.add_permanent_allowed_path(save_path):
+                console.print(f"[green]'{save_path}' permanently added to allowed paths[/green]")
             else:
-                save_path = str(resolved_path)
-            agent.filesystem_tools.add_permanent_allowed_path(save_path)
-            console.print(f"[green]'{save_path}' permanently added to allowed paths[/green]")
+                console.print(
+                    f"[yellow]'{save_path}' not added to allowed paths (nothing exists"
+                    " there): approved this time only[/yellow]"
+                )
         return approved
 
     agent.filesystem_tools.confirmation_callback = command_confirmation_callback

@@ -703,23 +703,22 @@ async def test_path_callback_works_for_list_directory(tmp_path):
 
 
 def test_add_permanent_allowed_path(tmp_path):
-    """add_permanent_allowed_path persists path to JSON file"""
+    """add_permanent_allowed_path persists an existing path to JSON file"""
     config = AiAssistConfig(anthropic_api_key="test")
     tools = FilesystemTools(config, load_user_config=False)
 
-    new_path = str(tmp_path / "new-allowed")
+    new_path = tmp_path / "new-allowed"
+    new_path.mkdir()
 
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr("ai_assist.filesystem_tools.get_config_dir", lambda: tmp_path)
-        tools.add_permanent_allowed_path(new_path)
+        assert tools.add_permanent_allowed_path(str(new_path)) is True
 
-    from pathlib import Path
-
-    assert Path(new_path).resolve() in tools.allowed_paths
+    assert new_path.resolve() in tools.allowed_paths
 
     json_file = tmp_path / ALLOWED_PATHS_FILE
     data = json.loads(json_file.read_text())
-    assert new_path in data
+    assert str(new_path.resolve()) in data
 
 
 def test_add_permanent_allowed_path_no_duplicate(tmp_path):
@@ -727,16 +726,41 @@ def test_add_permanent_allowed_path_no_duplicate(tmp_path):
     config = AiAssistConfig(anthropic_api_key="test")
     tools = FilesystemTools(config, load_user_config=False)
 
-    new_path = str(tmp_path / "dup-path")
+    new_path = tmp_path / "dup-path"
+    new_path.mkdir()
 
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr("ai_assist.filesystem_tools.get_config_dir", lambda: tmp_path)
-        tools.add_permanent_allowed_path(new_path)
-        tools.add_permanent_allowed_path(new_path)
+        tools.add_permanent_allowed_path(str(new_path))
+        tools.add_permanent_allowed_path(str(new_path))
 
     json_file = tmp_path / ALLOWED_PATHS_FILE
     data = json.loads(json_file.read_text())
-    assert data.count(new_path) == 1
+    assert data.count(str(new_path.resolve())) == 1
+
+
+def test_add_permanent_allowed_path_refuses_nonexistent_path(tmp_path):
+    """ "always allow" must not save junk (a sed program prompted as a path):
+    an existing path, or the existing parent of a file being created."""
+    config = AiAssistConfig(anthropic_api_key="test")
+    tools = FilesystemTools(config, load_user_config=False)
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr("ai_assist.filesystem_tools.get_config_dir", lambda: tmp_path)
+        # neither "/def alpha" nor its parent exists: nothing saved
+        before = len(tools.allowed_paths)
+        assert tools.add_permanent_allowed_path("/def alpha/,/^def /p") is False
+        assert len(tools.allowed_paths) == before
+        # a file being created in an existing directory: the directory gets allowed
+        (tmp_path / "new").mkdir()
+        assert tools.add_permanent_allowed_path(str(tmp_path / "new" / "file.txt")) is True
+
+    from pathlib import Path
+
+    assert Path(tmp_path / "new").resolve() in tools.allowed_paths
+    json_file = tmp_path / ALLOWED_PATHS_FILE
+    data = json.loads(json_file.read_text())
+    assert data == [str(Path(tmp_path / "new").resolve())]
 
 
 def test_load_user_allowed_paths(tmp_path):
@@ -1766,6 +1790,81 @@ async def test_path_prompt_includes_triggering_command(tmp_path, monkeypatch):
     assert first_line.startswith("Access path: ")
     assert "/some/outside/path" in first_line
     assert command in rest
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "interpreter_command",
+    [
+        "sed -n '/def alpha/,/^def /p' {notes} | head -60",
+        "sed -n -e '/def alpha/,/^def /p' {notes}",
+        "sed 's/x/y/' {notes}",
+        "sed -f {prog} {notes}",
+    ],
+)
+async def test_interpreter_inline_program_is_not_asked_as_a_path(tmp_path, monkeypatch, interpreter_command):
+    """A sed range expression or an interpreter's program file is code, not a
+    path — even when it starts with '/' and looks exactly like an absolute
+    path. Only the command's file operands are path-checked (here: everything
+    is allowed, so no prompt at all)."""
+    monkeypatch.setattr("ai_assist.filesystem_tools.get_config_dir", lambda: tmp_path)
+    notes = tmp_path / "notes.txt"
+    notes.write_text("data\n")
+    prog = tmp_path / "strip.sed"
+    prog.write_text("s/x/y/\n")
+    config = AiAssistConfig(
+        anthropic_api_key="test",
+        allowed_commands=["sed", "awk", "perl", "head"],
+        allowed_paths=[str(tmp_path)],
+    )
+    tools = FilesystemTools(config, load_user_config=False)
+
+    prompts = []
+
+    async def track_path_callback(description: str) -> bool:
+        prompts.append(description)
+        return True
+
+    tools.path_confirmation_callback = track_path_callback
+
+    result = await tools.execute_tool(
+        "execute_command", {"command": interpreter_command.format(notes=notes, prog=prog)}
+    )
+
+    assert prompts == []
+    assert "Exit code: 0" in result, result
+
+
+@pytest.mark.asyncio
+async def test_interpreter_file_operand_is_still_path_checked(tmp_path, monkeypatch):
+    """Skipping the program must not skip the files: an operand outside the
+    allowed paths still prompts, and the prompted path names it — not the program."""
+    monkeypatch.setattr("ai_assist.filesystem_tools.get_config_dir", lambda: tmp_path)
+    notes = tmp_path / "notes.txt"
+    notes.write_text("data\n")
+    allowed = tmp_path / "allowed"
+    allowed.mkdir()
+    config = AiAssistConfig(
+        anthropic_api_key="test",
+        allowed_commands=["sed"],
+        allowed_paths=[str(allowed)],
+    )
+    tools = FilesystemTools(config, load_user_config=False)
+
+    prompts = []
+
+    async def track_path_callback(description: str) -> bool:
+        prompts.append(description)
+        return True
+
+    tools.path_confirmation_callback = track_path_callback
+
+    await tools.execute_tool("execute_command", {"command": "sed -n '/def x/,/^def /p' " + str(notes)})
+
+    assert len(prompts) == 1, prompts
+    first_line = prompts[0].split("\n", 1)[0]
+    assert str(notes) in first_line
+    assert "/def x" not in first_line
 
 
 @pytest.mark.asyncio

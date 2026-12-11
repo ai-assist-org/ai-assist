@@ -166,8 +166,10 @@ tools). If it cannot be written, the tool call still runs and the record in
 agent's tools, not against anything else running as the same user.
 
 The decision is also logged to `ai-assist.log` (`Security prompt: …
-approved/denied by user`). **Known gap:** a permanent allowlist add ("always")
-is still not distinctly logged (it records as `approved`).
+approved/denied by user`). A permanent allowlist add ("always") is recorded as
+its own decision, `approved (always)`, on the tool call's authorization events
+in `tool_calls.jsonl` — nothing was permanently allowed unless that decision
+appears.
 
 ## 7. Source Citation / Grounding
 
@@ -322,7 +324,10 @@ Setting `PATH`, `LD_*`, `BASH_ENV`, `GIT_SSH_COMMAND`, `PYTHONPATH`,
 `NODE_OPTIONS` and similar variables (as a `VAR=value cmd` prefix, a bare
 assignment, via `env`, or with `export`/`declare`) would let an allowlisted
 name run another program. Such commands require confirmation and are rejected
-in non-interactive mode.
+in non-interactive mode. An allowlist entry may name the exact assignment and
+command (`PYTHONPATH=/x python3 -m tool`, saved by "always allow" on the
+confirmation prompt); entries only cover the plain `VAR=value cmd` prefix
+form, never assignments made via `env` or `export`.
 
 ### Parameter validation for `python` / `python3`
 

@@ -179,6 +179,7 @@ def signals(tmp_path, flow, awk_dir):
         audit_entry("internal__execute_command", "command", "approved", "git worktree list"),
         audit_entry("internal__execute_command", "command", "approved", "cd /srv && git worktree list --porcelain"),
         audit_entry("internal__execute_command", "command", "approved", "whoami"),
+        audit_entry("internal__execute_command", "command", "approved (always)", "whoami"),
         audit_entry("internal__execute_command", "command", "approved", "LC_ALL=C git branch -a | head -5"),
         audit_entry("internal__execute_command", "command", "approved", "2>&1 git log --oneline"),
         command_entry("python3 -c \"import json,sys; print(json.load(open('a.json'))['x'])\"", "Exit code: 0"),
@@ -267,7 +268,7 @@ def test_security_prompts_are_rolled_up(signals):
         ("path", "path for uv", "-"),
         ("command", "cat", "internal__read_file"),
         ("command", "internal__create_action", "-"),
-        ("command", "python3 module:pytest execution", "-"),
+        ("command", "python3 -m pytest", "-"),
         ("path", "path for tool", "-"),
         ("command", "git worktree list", "-"),
         ("command", "whoami", "-"),
@@ -280,6 +281,8 @@ def test_security_prompts_are_rolled_up(signals):
     assert cat["sample"] == "cat /etc/hosts"
     path = prompts[("path", "path for uv", "-")]
     assert (path["denied"], path["sample"]) == (1, "Access path: /help Reason: cd /srv && uv run app /help")
+    who = prompts[("command", "whoami", "-")]
+    assert (who["count"], who["approved"], who["always"], who["denied"], who["auto_denied"]) == (2, 2, 1, 0, 0)
     assert "grep -c x f | awk" in prompts[("command", "awk (arbitrary code)", "-")]["sample"]
     assert prompts[("command", "internal__create_action", "-")]["top_task"] == "unknown::-"
     assert not [r for r in records(signals, "signal") if r["event"] == "security_prompt"]
@@ -312,6 +315,11 @@ def test_hidden_pipeline_failures_are_candidates_but_not_probes(signals):
         ("env LC_ALL=C sort f", "sort"),
         ("for f in *.log; do wc -l $f; done", "(shell construct)"),
         ("mapfile -t x < f", "(shell construct)"),
+        # python -m: the form is the module invocation, like the allowlist entry
+        ("python3 -m pytest -q tests/", "python3 -m pytest"),
+        ("PYTHONPATH=$HOME/x python3 -m mytool --json list", "python3 -m mytool"),
+        ("cd /srv && python3 -m mytool --json list 2>&1", "python3 -m mytool"),
+        ("python3 module:mytool execution: python3 -m mytool --json list", "python3 -m mytool"),
     ],
 )
 def test_command_question_forms(tmp_path, question, form):

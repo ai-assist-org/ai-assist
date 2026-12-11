@@ -292,8 +292,13 @@
       access a path outside the allowed ones), its form, the internal tool
       that could have done the command ("-" when none is known), a count
       split into approved / denied / auto_denied (asked in a workflow, where
-      nobody can answer: a refusal), the task asking most ("unknown::-":
-      an interactive session, not a workflow) and a sample question. Judge each form from its sample:
+      nobody can answer: a refusal) — the approved count includes the always
+      answers, whose own count says how often the user permanently allowed
+      the form (what "always allow" saved sits in allowed_commands.json and
+      allowed_paths.json: an always-answered path or command the user does
+      not recognize, always-allowing grep/X programs or oddly specific paths,
+      deserves a warning) — the task asking most ("unknown::-": an
+      interactive session, not a workflow) and a sample question. Judge each form from its sample:
         * tool: an internal tool could have done the job without a
           question (reading, searching, listing, editing or writing a file,
           querying JSON — e.g. a python3 heredoc that only edits a file is
@@ -310,10 +315,12 @@
           awk), writes, deletes or reaches the network (rm, cp, curl...);
         * allowlist: a legitimate, recurring command or path the user
           always approves but that is not safe for everyone (their own
-          scripts, a specific database) — a candidate for their allowlists;
+          scripts, a specific database) — a candidate for their allowlists,
+          and the entry to propose is the form itself (e.g. python3 -m
+          pytest, one entry per module);
         * legit: the question is the right call.
       Keep the verdicts as prompt_verdicts, a list of
-        {"signature","prompt","form","count","approved","denied","auto_denied","top_task","regression","verdict":"tool|false_positive|auto_approve|allowlist|legit","note":"<the internal tool, or why>"}.
+        {"signature","prompt","form","count","approved","always","denied","auto_denied","top_task","regression","verdict":"tool|false_positive|auto_approve|allowlist|legit","note":"<the internal tool, or why>"}.
       And add up to 3 findings, by count: auto_approve forms together (one
       finding: script "ai-assist", task "security_prompt", event
       "prompt_auto_approve", count = their total, sample = the forms,
@@ -631,8 +638,8 @@
 
       ## Security questions
 
-      From ${prompt_verdicts}: | Signature | Kind | Form (🔁 when a regression) | Count | Approved / denied /
-      auto-denied | Most asked by | Verdict | Note |, sorted by count, then
+      From ${prompt_verdicts}: | Signature | Kind | Form (🔁 when a regression) | Count | Approved
+      (always) / denied / auto-denied | Most asked by | Verdict | Note |, sorted by count, then
       one line per prompt_auto_approve / prompt_false_positive /
       prompt_avoidable finding id.
 

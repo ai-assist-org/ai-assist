@@ -2,6 +2,7 @@
 
 import pytest
 
+from ai_assist.audit import audited_call
 from ai_assist.config import AiAssistConfig
 from ai_assist.filesystem_tools import FilesystemTools
 
@@ -68,6 +69,139 @@ async def test_always_on_a_module_saves_the_module_invocation(workdir):
     tools = _tools(workdir)
     _, entry = await _question_and_entry(tools, "python3 -m json.tool --help")
     assert entry == "python3 -m json.tool"
+
+
+@pytest.mark.asyncio
+async def test_always_on_a_module_without_python_in_the_allowlist_saves_the_module(workdir):
+    tools = _tools(workdir, commands=())
+    _, entry = await _question_and_entry(tools, "python3 -m json.tool --help")
+    assert entry == "python3 -m json.tool"
+
+
+@pytest.mark.asyncio
+async def test_always_on_a_script_without_python_in_the_allowlist_saves_the_resolved_path(workdir):
+    tools = _tools(workdir, commands=())
+    _, entry = await _question_and_entry(tools, "python3 tools/hello.py --flag")
+    assert entry == f"python3 {workdir / 'tools' / 'hello.py'}"
+
+
+@pytest.mark.asyncio
+async def test_saved_module_entry_runs_the_module_without_asking_again(workdir):
+    """Answering "always" saved the module: the same command must not prompt again."""
+    _, entry = await _question_and_entry(_tools(workdir, commands=()), "python3 -m json.tool --help")
+    assert entry is not None
+
+    later = _tools(workdir, commands=(entry,))  # next run, nobody to ask
+    result = await later.execute_tool("execute_command", {"command": "python3 -m json.tool --help"})
+    assert "Exit code: 0" in result, result
+
+
+@pytest.mark.asyncio
+async def test_saved_script_entry_matches_the_script_invoked_by_relative_path(workdir):
+    entry = f"python3 {workdir / 'tools' / 'hello.py'}"
+    tools = _tools(workdir, commands=(entry,))
+
+    result = await tools.execute_tool("execute_command", {"command": "python3 tools/hello.py"})
+
+    assert "Exit code: 0" in result, result
+    assert "ok" in result
+
+
+# --- program-hijacking env assignments (PYTHONPATH=... cmd) ---
+
+_HIJACK_COMMAND = "PYTHONPATH=$HOME/src/mytool-cli python3 -m json.tool --help"
+_HIJACK_ENTRY = "PYTHONPATH=$HOME/src/mytool-cli python3 -m json.tool"
+
+
+@pytest.mark.asyncio
+async def test_always_on_an_env_assignment_saves_assignment_and_command(workdir):
+    tools = _tools(workdir, commands=("python3 -m json.tool",))
+    question, entry = await _question_and_entry(tools, _HIJACK_COMMAND)
+    assert question.startswith("Set PYTHONPATH")
+    assert entry == _HIJACK_ENTRY
+
+
+@pytest.mark.asyncio
+async def test_saved_env_assignment_entry_runs_the_command_without_asking(workdir):
+    """Non-interactive (nobody to ask) with the saved entry: runs instead of refusing."""
+    tools = _tools(workdir, commands=("python3 -m json.tool", _HIJACK_ENTRY))
+
+    result = await tools.execute_tool("execute_command", {"command": _HIJACK_COMMAND})
+
+    assert "Exit code: 0" in result, result
+
+
+@pytest.mark.asyncio
+async def test_env_assignment_entry_does_not_allow_another_value(workdir):
+    tools = _tools(workdir, commands=("python3 -m json.tool", _HIJACK_ENTRY))
+
+    question, entry = await _question_and_entry(tools, "PYTHONPATH=/tmp/other python3 -m json.tool --help")
+
+    assert question.startswith("Set PYTHONPATH")
+    assert entry == "PYTHONPATH=/tmp/other python3 -m json.tool"
+
+
+def test_unmirrorable_env_assignments_get_no_entry():
+    from ai_assist.filesystem_tools import env_assignment_allowlist_entry
+
+    assert env_assignment_allowlist_entry("export PYTHONPATH=/x python3 -m tool") is None
+    assert env_assignment_allowlist_entry("PYTHONPATH='a b' python3 -m tool") is None
+    assert env_assignment_allowlist_entry("PYTHONPATH=/x python3 -m tool && EDITOR=vim git commit") is None
+
+
+# --- the audit trail records the answer, including "always" ---
+
+
+@pytest.mark.asyncio
+async def test_always_answer_is_recorded_as_its_own_decision(workdir):
+    """An answer that permanently allowed something is not logged as a plain approval."""
+    tools = _tools(workdir, commands=("python3",))
+
+    async def tui_callback(question):  # answers "a": saves the entry, like the TUI
+        entry = tools.allowlist_entry_for(question)
+        if entry is not None and entry not in tools.allowed_commands:
+            tools.add_permanent_allowed_command(entry)
+        return True
+
+    tools.confirmation_callback = tui_callback
+    with audited_call() as call:
+        await tools.execute_tool("execute_command", {"command": "python3 -m json.tool --help"})
+
+    assert ("command", "approved (always)") in [(e["kind"], e["decision"]) for e in call.events]
+    assert any(e["question"].startswith("python3 module:json.tool") for e in call.events)
+
+
+@pytest.mark.asyncio
+async def test_plain_yes_answer_is_recorded_as_approved(workdir):
+    tools = _tools(workdir, commands=("python3",))
+
+    async def yes(question):
+        return True
+
+    tools.confirmation_callback = yes
+    with audited_call() as call:
+        await tools.execute_tool("execute_command", {"command": "python3 -m json.tool --help"})
+
+    assert all(e["decision"] == "approved" for e in call.events)
+
+
+@pytest.mark.asyncio
+async def test_always_answer_on_a_path_is_recorded_as_its_own_decision(workdir):
+    outside = workdir.parent / "outside-data"
+    outside.mkdir()
+    (outside / "f.txt").write_text("content\n")
+    tools = _tools(workdir, commands=())
+
+    async def path_tui_callback(description):  # answers "a": saves the path, like the TUI
+        path_str = description.split("\n", 1)[0].replace("Access path: ", "")
+        tools.add_permanent_allowed_path(path_str)
+        return True
+
+    tools.path_confirmation_callback = path_tui_callback
+    with audited_call() as call:
+        await tools.execute_tool("read_file", {"path": str(outside / "f.txt")})
+
+    assert ("path", "approved (always)") in [(e["kind"], e["decision"]) for e in call.events]
 
 
 @pytest.mark.asyncio

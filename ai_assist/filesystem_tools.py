@@ -833,6 +833,10 @@ def allowlist_entry_from_segment(segment: str) -> str | None:
     `docker ps`), or the bare name of a command without arguments (`whoami`):
     an entry that matches the approved command again without allowing more.
     `wc -l f` gets none: "wc f" would never match it, "wc" would allow any wc.
+
+    Python invocations are entry-gated by what they run, not by their argv (see
+    _gate_code_execution), so a module or script run saves the same entry that
+    gate saves (`python3 -m json.tool`, `python3 <resolved script path>`).
     """
     try:
         tokens = shlex.split(segment)
@@ -845,6 +849,10 @@ def allowlist_entry_from_segment(segment: str) -> str | None:
     if idx >= len(tokens):
         return None
     parts = [_resolve_command_token(tokens[idx])]
+    if _PYTHON_NAME.match(parts[0]):
+        entry = _code_execution_entry(parts[0], _python_invocation(tokens[idx + 1 :]) or "")
+        if entry is not None:
+            return entry if is_valid_allowlist_entry(entry) else None
     nxt = idx + 1
     while nxt < len(tokens) and len(parts) < 3 and _SUBCOMMAND.match(tokens[nxt]):
         parts.append(tokens[nxt])
@@ -862,6 +870,54 @@ def _code_execution_entry(interpreter: str, marker: str) -> str | None:
     if marker.startswith("<module:"):
         return f"{interpreter} -m {marker[len('<module:') : -1]}"
     return None
+
+
+# An assignment whose value stays one token and cannot smuggle shell syntax
+# into an allowlist entry ($ and ~ expand, but nothing quotes or redirects).
+_ASSIGNMENT_ENTRY = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=[A-Za-z0-9_.~/:+=@%$-]*$")
+
+
+def _leading_assignments(tokens: list[str]) -> list[str]:
+    """The `VAR=value` tokens a segment starts with (others come via export/env)."""
+    idx = 0
+    while idx < len(tokens) and _ASSIGNMENT.match(tokens[idx]):
+        idx += 1
+    return tokens[:idx]
+
+
+def env_assignment_allowlist_entry(command: str) -> str | None:
+    """The entry "always allow" saves for an approved program-hijacking env
+    assignment: the leading assignments of the one segment that sets one, plus
+    the entry its command gets from allowlist_entry_from_segment (e.g.
+    "PYTHONPATH=/x python3 -m tool").
+
+    None when nothing should be saved: several segments set one, the assignment
+    is not a plain `VAR=value cmd` prefix (export/declare), or its value cannot
+    be mirrored in an entry.
+    """
+    hijacking: list[tuple[list[str], list[str]]] = []  # (assignments, rest of the command)
+    for segment in _split_shell_commands(command):
+        detected = _program_hijacking_assignments(segment)
+        if not detected:
+            continue
+        try:
+            tokens = shlex.split(segment)
+        except ValueError:
+            return None
+        assignments = _leading_assignments(tokens)
+        leading = {m.group(1) for a in assignments if (m := _ASSIGNMENT.match(a))}
+        if not assignments or leading != detected:
+            return None  # via env/export: no entry can mirror it
+        hijacking.append((assignments, tokens[len(assignments) :]))
+    if len(hijacking) != 1:
+        return None
+    assignments, rest = hijacking[0]
+    if not all(_ASSIGNMENT_ENTRY.match(a) for a in assignments):
+        return None
+    entry = allowlist_entry_from_segment(shlex.join(rest))
+    if entry is None:
+        return None
+    return " ".join([*assignments, entry])
 
 
 def compute_allowlist_prefix(command: str) -> str | None:
@@ -1461,6 +1517,60 @@ def _inline_code_operands(name: str, args: list[str]) -> list[str] | None:
     return None
 
 
+def _sed_read_operands(args: list[str]) -> list[str] | None:
+    """Files a sed invocation reads: its input operands and -f/--file programs.
+
+    None when the command line is ambiguous (an in-place edit: -i's optional
+    suffix may be the next argument, and it writes anyway). Without -e/-f the
+    first operand is the script itself, not a file.
+    """
+    if any(a in ("-i", "--in-place") or a.startswith(("--in-place", "-i")) for a in args):
+        return None
+    operands: list[str] = []
+    has_program_flag = False  # a script came via -e or -f
+    i = 0
+    while i < len(args):
+        a = args[i]
+        if a == "--":
+            operands.extend(args[i + 1 :])
+            break
+        if a == "-" or not a.startswith("-"):
+            operands.append(a)
+        elif a in {"-e", "--expression"}:
+            if i + 1 < len(args):
+                has_program_flag = True
+                i += 1
+        elif a.startswith(("--expression=", "-e")) and a not in ("-n", "-E", "-r"):
+            has_program_flag = True
+        elif a in ("-f", "--file"):
+            if i + 1 < len(args):
+                operands.append(args[i + 1])
+                has_program_flag = True
+                i += 1
+        elif a.startswith("--file="):
+            operands.append(a.partition("=")[2])
+            has_program_flag = True
+        elif len(a) > 2 and a.startswith("-f"):
+            operands.append(a[2:])
+            has_program_flag = True
+        i += 1
+    if not has_program_flag and operands:
+        return operands[1:]  # the first operand is the script
+    return operands
+
+
+def _read_file_operands(name: str, args: list[str]) -> list[str] | None:
+    """The only arguments of a command that can name files it reads, when its
+    other arguments are code or flags — sed, awk and perl programs such as
+    /re/,/re/p look exactly like absolute paths. None: keep the generic
+    per-argument heuristics."""
+    if name == "sed":
+        return _sed_read_operands(args)
+    if name in _AWK_NAMES or name == "perl":
+        return _inline_code_operands(name, args)
+    return None
+
+
 def inline_code_file(command: str) -> str | None:
     """A file that inline code (awk program, perl -e, python -c) in the command reads, named on its
     command line (operand or `< file`): what internal__transform could process instead."""
@@ -1776,9 +1886,20 @@ class FilesystemTools:
         except json.JSONDecodeError, OSError:
             pass
 
-    def add_permanent_allowed_path(self, path_str: str):
-        """Add a path to the persistent allowed paths list."""
+    def add_permanent_allowed_path(self, path_str: str) -> bool:
+        """Add a path to the persistent allowed paths list: an existing path,
+        or the existing parent directory of a file being created.
+
+        Returns False — saving nothing — when neither exists: the string is not
+        a path the allowlist could ever match (a sed program read as one), so
+        "always allow" stays a one-time approval.
+        """
         resolved = Path(path_str).expanduser().resolve()
+        if not resolved.exists():
+            resolved = resolved.parent
+        if not resolved.exists():
+            logger.warning("Security: never added to allowed paths (nothing exists there): %s", path_str)
+            return False
         if resolved not in self.allowed_paths:
             self.allowed_paths.append(resolved)
 
@@ -1791,10 +1912,12 @@ class FilesystemTools:
         except json.JSONDecodeError, OSError:
             existing = []
 
-        if path_str not in existing:
-            existing.append(path_str)
+        saved = str(resolved)
+        if saved not in existing:
+            existing.append(saved)
             with open(persist_path, "w") as f:
                 json.dump(existing, f, indent=2)
+        return True
 
     @staticmethod
     def _is_protected_config(path_str: str) -> bool:
@@ -2204,20 +2327,31 @@ class FilesystemTools:
     def allowlist_entry_for(self, question: str) -> str | None:
         """The allowlist entry that would permit what a question asked, for an "always allow" answer.
 
-        Recorded when the question is asked (see allowlist_entry_from_segment and
-        _code_execution_entry). None when nothing should be saved: arbitrary code
-        (python -c, stdin, awk programs), an entry that would allow more than
-        approved, or a question that is not about a command.
+        Recorded when the question is asked (see allowlist_entry_from_segment,
+        _code_execution_entry and env_assignment_allowlist_entry). None when
+        nothing should be saved: arbitrary code (python -c, stdin, awk
+        programs), an entry that would allow more than approved, or a question
+        that is not about a command.
         """
         return self._allowlist_entries.get(question)
 
     async def _ask_command(self, description: str) -> bool:
-        """Invoke the command-approval callback and record the question + answer."""
+        """Invoke the command-approval callback and record the question + answer.
+
+        The decision "approved (always)" names an answer that permanently
+        allowed something (the callback saved an allowlist entry, as the TUI's
+        "always allow" choice does) — the audit trail can then show what was
+        blessed, not just that the user said yes.
+        """
         if self.confirmation_callback is None:
             self._record_confirmation("command", description, "auto-denied (non-interactive)")
             return False
+        allowed_before = len(self.allowed_commands)
         approved = bool(await self.confirmation_callback(description))
-        self._record_confirmation("command", description, "approved" if approved else "denied")
+        decision = "approved" if approved else "denied"
+        if approved and len(self.allowed_commands) > allowed_before:
+            decision = "approved (always)"
+        self._record_confirmation("command", description, decision)
         return approved
 
     async def _ask_path(self, description: str) -> bool:
@@ -2225,8 +2359,12 @@ class FilesystemTools:
         if self.path_confirmation_callback is None:
             self._record_confirmation("path", description, "auto-denied (non-interactive)")
             return False
+        allowed_before = len(self.allowed_paths)
         approved = bool(await self.path_confirmation_callback(description))
-        self._record_confirmation("path", description, "approved" if approved else "denied")
+        decision = "approved" if approved else "denied"
+        if approved and len(self.allowed_paths) > allowed_before:
+            decision = "approved (always)"
+        self._record_confirmation("path", description, decision)
         return approved
 
     async def confirm(self, description: str) -> bool:
@@ -2576,8 +2714,10 @@ class FilesystemTools:
         """
         rejected: list[str] = []
         for effective in _effective_segments(full_command):
-            # Check if any allowlist entry is a prefix of the effective tokens
-            if not any(effective[: len(entry.split())] == entry.split() for entry in self.allowed_commands):
+            # _entry_matches: also "<interpreter> <script path>" entries, by
+            # resolved path, so a saved entry sticks for the same file (see
+            # _is_script_allowlisted).
+            if not any(_entry_matches(entry, effective) for entry in self.allowed_commands):
                 rejected.append(effective[0])
         return rejected
 
@@ -2648,7 +2788,7 @@ class FilesystemTools:
                 else:
                     effective.append(_resolve_command_token(t))
 
-            matched = any(effective[: len(e.split())] == e.split() for e in self.allowed_commands)
+            matched = any(_entry_matches(e, effective) for e in self.allowed_commands)
             if matched:
                 continue
 
@@ -2867,10 +3007,12 @@ class FilesystemTools:
                     return f"Error: {program_args} rejected by user."
 
             hijacked = ", ".join(sorted(_program_hijacking_assignments(command)))
-            if hijacked:
+            if hijacked and not self._is_env_assignment_allowlisted(command):
                 if self.confirmation_callback is None:
                     return f"Error: Setting {hijacked} changes which program runs; not allowed in non-interactive mode."
-                if not await self._ask_command(f"Set {hijacked} (changes which program runs): {command}"):
+                question = f"Set {hijacked} (changes which program runs): {command}"
+                self._allowlist_entries[question] = env_assignment_allowlist_entry(command)
+                if not await self._ask_command(question):
                     return f"Error: Setting {hijacked} rejected by user."
 
         for cmd_name, path_or_marker in _extract_command_argument_paths(command, working_dir):
@@ -2975,8 +3117,13 @@ class FilesystemTools:
             idx = _strip_transparent_wrappers(tokens, idx)
             if idx < len(tokens) and _resolve_command_token(tokens[idx]) in PRIVILEGE_WRAPPERS:
                 idx += 1
-            # skip the command word itself; validate only its arguments
-            for tok in tokens[idx + 1 :]:
+            # skip the command word itself; validate only its arguments. For
+            # sed/awk/perl, only the file operands: their inline programs look
+            # like paths (/re/,/re/p) but are code.
+            name = Path(_resolve_command_token(tokens[idx])).name if idx < len(tokens) else ""
+            operands = _read_file_operands(name, tokens[idx + 1 :]) if idx < len(tokens) else None
+            for_tok_list = operands if operands is not None else tokens[idx + 1 :]
+            for tok in for_tok_list:
                 if tok.startswith("-") or _SHELL_REDIRECT.match(tok) or not _looks_like_path(tok):
                     continue
                 expanded = os.path.expanduser(os.path.expandvars(tok))
@@ -3031,6 +3178,29 @@ class FilesystemTools:
             len(parts) >= 2 and tokens[: len(parts)] == parts
             for parts in (entry.split() for entry in self.allowed_commands)
         )
+
+    def _is_env_assignment_allowlisted(self, command: str) -> bool:
+        """Whether a saved "<assignments> <command>" entry (see
+        env_assignment_allowlist_entry) permits every hijacking assignment."""
+        for segment in _split_shell_commands(command):
+            detected = _program_hijacking_assignments(segment)
+            if not detected:
+                continue
+            try:
+                tokens = shlex.split(segment)
+            except ValueError:
+                tokens = segment.split()
+            assignments = _leading_assignments(tokens)
+            leading = {m.group(1) for a in assignments if (m := _ASSIGNMENT.match(a))}
+            if assignments and leading == detected:
+                effective = assignments + tokens[_strip_transparent_wrappers(tokens, len(assignments)) :]
+            else:
+                # set via env/export: only a whole-verb entry naming those exact
+                # tokens could permit it, and no entry is ever saved for it
+                effective = tokens
+            if not any(effective[: len(entry.split())] == entry.split() for entry in self.allowed_commands):
+                return False
+        return True
 
     @staticmethod
     def _load_command_env_allowlist() -> set[str]:
