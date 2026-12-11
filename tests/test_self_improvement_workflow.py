@@ -179,6 +179,7 @@ def signals(tmp_path, flow, awk_dir):
         audit_entry("internal__execute_command", "command", "approved", "git worktree list"),
         audit_entry("internal__execute_command", "command", "approved", "cd /srv && git worktree list --porcelain"),
         audit_entry("internal__execute_command", "command", "approved", "whoami"),
+        audit_entry("internal__execute_command", "command", "approved (always)", "whoami"),
         audit_entry("internal__execute_command", "command", "approved", "LC_ALL=C git branch -a | head -5"),
         audit_entry("internal__execute_command", "command", "approved", "2>&1 git log --oneline"),
         command_entry("python3 -c \"import json,sys; print(json.load(open('a.json'))['x'])\"", "Exit code: 0"),
@@ -280,6 +281,8 @@ def test_security_prompts_are_rolled_up(signals):
     assert cat["sample"] == "cat /etc/hosts"
     path = prompts[("path", "path for uv", "-")]
     assert (path["denied"], path["sample"]) == (1, "Access path: /help Reason: cd /srv && uv run app /help")
+    who = prompts[("command", "whoami", "-")]
+    assert (who["count"], who["approved"], who["always"], who["denied"], who["auto_denied"]) == (2, 2, 1, 0, 0)
     assert "grep -c x f | awk" in prompts[("command", "awk (arbitrary code)", "-")]["sample"]
     assert prompts[("command", "internal__create_action", "-")]["top_task"] == "unknown::-"
     assert not [r for r in records(signals, "signal") if r["event"] == "security_prompt"]

@@ -30,6 +30,10 @@ SECRET_PATTERNS = re.compile(
 SECRET_KEY_PATTERNS = {"api_key", "token", "secret", "password", "credential", "auth"}
 
 MAX_RESULT_SUMMARY_LENGTH = 4000
+# Security questions keep their full content in the audit trail (a compound
+# command with an env prefix and heredoc can be long); the cap only stops a
+# pathological argument from bloating the log.
+MAX_QUESTION_LENGTH = 2000
 
 # The live log is rotated (renamed, never rewritten) once it reaches this size;
 # rotated files are deleted by cleanup() once older than its max_age_days.
@@ -70,7 +74,7 @@ def record_authorization_event(kind: str, question: str, decision: str) -> None:
     """Record a security prompt / policy verdict for the tool call in progress (no-op outside one)."""
     call = _current_call.get()
     if call is not None:
-        call.events.append({"kind": kind, "question": question[:500], "decision": decision})
+        call.events.append({"kind": kind, "question": question[:MAX_QUESTION_LENGTH], "decision": decision})
 
 
 def authorization_from(events: list[dict], rule: str) -> dict:

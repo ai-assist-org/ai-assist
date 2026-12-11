@@ -33,7 +33,8 @@
 #   prompt records — "@ROLLUP@" as first column (hashed), per security question form (see
 #   section 10 of the extractor), rolled up like the shell records:
 #     {"kind":"prompt","prompt":"command|path","form","tool","count",
-#      "approved","denied","auto_denied","top_task","top_task_count","sample"}
+#      "approved","always" (a subset: permanently allowed),"denied","auto_denied",
+#      "top_task","top_task_count","sample"}
 #
 # The pseudo-scripts "scheduler" and "ai-assist" (see the extractor) get no
 # script record: they are not .awl files.
@@ -176,6 +177,7 @@ BEGIN { FS = "\t" }
     pr_count[pk]++
     if (date "T" time > pr_last[pk]) pr_last[pk] = date "T" time
     if (pf[2] == "approved") pr_ok[pk]++
+    else if (pf[2] == "approved (always)") { pr_ok[pk]++; pr_always[pk]++ }  # permanently allowed
     else if (pf[2] == "denied") pr_no[pk]++
     else pr_auto[pk]++
     pr_task[pk, script "::" task]++
@@ -235,9 +237,9 @@ END {
   # ── per security question form ────────────────────────────────────
   for (pk in pr_count) {
     split(pk, parts, SUBSEP)
-    printf("@ROLLUP@\t{\"kind\":\"prompt\",\"signature\":\"@SIG@\",\"script\":\"ai-assist\",\"task\":\"%s\",\"event\":\"security_prompt\",\"prompt\":\"%s\",\"form\":\"%s\",\"tool\":\"%s\",\"count\":%d,\"last\":\"%s\",\"approved\":%d,\"denied\":%d,\"auto_denied\":%d,\"top_task\":\"%s\",\"top_task_count\":%d,\"sample\":\"%s\"}\t%s\n",
+    printf("@ROLLUP@\t{\"kind\":\"prompt\",\"signature\":\"@SIG@\",\"script\":\"ai-assist\",\"task\":\"%s\",\"event\":\"security_prompt\",\"prompt\":\"%s\",\"form\":\"%s\",\"tool\":\"%s\",\"count\":%d,\"last\":\"%s\",\"approved\":%d,\"always\":%d,\"denied\":%d,\"auto_denied\":%d,\"top_task\":\"%s\",\"top_task_count\":%d,\"sample\":\"%s\"}\t%s\n",
       jesc(parts[2]), jesc(parts[1]), jesc(parts[2]), jesc(parts[3]), pr_count[pk], pr_last[pk],
-      pr_ok[pk], pr_no[pk], pr_auto[pk], jesc(pr_top[pk]), pr_top_n[pk], jesc(pr_sample[pk]),
+      pr_ok[pk], pr_always[pk], pr_no[pk], pr_auto[pk], jesc(pr_top[pk]), pr_top_n[pk], jesc(pr_sample[pk]),
       jesc("prompt|" parts[1] "|" parts[2] "|" parts[3]))
   }
 

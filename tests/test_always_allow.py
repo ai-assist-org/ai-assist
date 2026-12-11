@@ -2,6 +2,7 @@
 
 import pytest
 
+from ai_assist.audit import audited_call
 from ai_assist.config import AiAssistConfig
 from ai_assist.filesystem_tools import FilesystemTools
 
@@ -146,6 +147,61 @@ def test_unmirrorable_env_assignments_get_no_entry():
     assert env_assignment_allowlist_entry("export PYTHONPATH=/x python3 -m tool") is None
     assert env_assignment_allowlist_entry("PYTHONPATH='a b' python3 -m tool") is None
     assert env_assignment_allowlist_entry("PYTHONPATH=/x python3 -m tool && EDITOR=vim git commit") is None
+
+
+# --- the audit trail records the answer, including "always" ---
+
+
+@pytest.mark.asyncio
+async def test_always_answer_is_recorded_as_its_own_decision(workdir):
+    """An answer that permanently allowed something is not logged as a plain approval."""
+    tools = _tools(workdir, commands=("python3",))
+
+    async def tui_callback(question):  # answers "a": saves the entry, like the TUI
+        entry = tools.allowlist_entry_for(question)
+        if entry is not None and entry not in tools.allowed_commands:
+            tools.add_permanent_allowed_command(entry)
+        return True
+
+    tools.confirmation_callback = tui_callback
+    with audited_call() as call:
+        await tools.execute_tool("execute_command", {"command": "python3 -m json.tool --help"})
+
+    assert ("command", "approved (always)") in [(e["kind"], e["decision"]) for e in call.events]
+    assert any(e["question"].startswith("python3 module:json.tool") for e in call.events)
+
+
+@pytest.mark.asyncio
+async def test_plain_yes_answer_is_recorded_as_approved(workdir):
+    tools = _tools(workdir, commands=("python3",))
+
+    async def yes(question):
+        return True
+
+    tools.confirmation_callback = yes
+    with audited_call() as call:
+        await tools.execute_tool("execute_command", {"command": "python3 -m json.tool --help"})
+
+    assert all(e["decision"] == "approved" for e in call.events)
+
+
+@pytest.mark.asyncio
+async def test_always_answer_on_a_path_is_recorded_as_its_own_decision(workdir):
+    outside = workdir.parent / "outside-data"
+    outside.mkdir()
+    (outside / "f.txt").write_text("content\n")
+    tools = _tools(workdir, commands=())
+
+    async def path_tui_callback(description):  # answers "a": saves the path, like the TUI
+        path_str = description.split("\n", 1)[0].replace("Access path: ", "")
+        tools.add_permanent_allowed_path(path_str)
+        return True
+
+    tools.path_confirmation_callback = path_tui_callback
+    with audited_call() as call:
+        await tools.execute_tool("read_file", {"path": str(outside / "f.txt")})
+
+    assert ("path", "approved (always)") in [(e["kind"], e["decision"]) for e in call.events]
 
 
 @pytest.mark.asyncio

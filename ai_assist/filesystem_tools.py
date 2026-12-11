@@ -2336,12 +2336,22 @@ class FilesystemTools:
         return self._allowlist_entries.get(question)
 
     async def _ask_command(self, description: str) -> bool:
-        """Invoke the command-approval callback and record the question + answer."""
+        """Invoke the command-approval callback and record the question + answer.
+
+        The decision "approved (always)" names an answer that permanently
+        allowed something (the callback saved an allowlist entry, as the TUI's
+        "always allow" choice does) — the audit trail can then show what was
+        blessed, not just that the user said yes.
+        """
         if self.confirmation_callback is None:
             self._record_confirmation("command", description, "auto-denied (non-interactive)")
             return False
+        allowed_before = len(self.allowed_commands)
         approved = bool(await self.confirmation_callback(description))
-        self._record_confirmation("command", description, "approved" if approved else "denied")
+        decision = "approved" if approved else "denied"
+        if approved and len(self.allowed_commands) > allowed_before:
+            decision = "approved (always)"
+        self._record_confirmation("command", description, decision)
         return approved
 
     async def _ask_path(self, description: str) -> bool:
@@ -2349,8 +2359,12 @@ class FilesystemTools:
         if self.path_confirmation_callback is None:
             self._record_confirmation("path", description, "auto-denied (non-interactive)")
             return False
+        allowed_before = len(self.allowed_paths)
         approved = bool(await self.path_confirmation_callback(description))
-        self._record_confirmation("path", description, "approved" if approved else "denied")
+        decision = "approved" if approved else "denied"
+        if approved and len(self.allowed_paths) > allowed_before:
+            decision = "approved (always)"
+        self._record_confirmation("path", description, decision)
         return approved
 
     async def confirm(self, description: str) -> bool:

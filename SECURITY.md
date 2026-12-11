@@ -166,8 +166,10 @@ tools). If it cannot be written, the tool call still runs and the record in
 agent's tools, not against anything else running as the same user.
 
 The decision is also logged to `ai-assist.log` (`Security prompt: …
-approved/denied by user`). **Known gap:** a permanent allowlist add ("always")
-is still not distinctly logged (it records as `approved`).
+approved/denied by user`). A permanent allowlist add ("always") is recorded as
+its own decision, `approved (always)`, on the tool call's authorization events
+in `tool_calls.jsonl` — nothing was permanently allowed unless that decision
+appears.
 
 ## 7. Source Citation / Grounding
 

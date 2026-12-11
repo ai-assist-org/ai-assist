@@ -6,7 +6,12 @@ import time
 
 import pytest
 
-from ai_assist.audit import AuditLogger, audited_call, record_authorization_event
+from ai_assist.audit import (
+    MAX_QUESTION_LENGTH,
+    AuditLogger,
+    audited_call,
+    record_authorization_event,
+)
 
 
 @pytest.fixture
@@ -304,6 +309,15 @@ def test_authorization_question_is_sanitized(logger, audit_dir):
         logger.log_tool_call("internal__execute_command", {}, "ok", success=True)
     entry = _entries(audit_dir)[0]
     assert "ghp_abc123secret" not in json.dumps(entry)
+
+
+def test_long_questions_keep_their_content_up_to_the_cap(logger, audit_dir):
+    """Realistic prompts (compound commands, env prefixes) keep their full content."""
+    with audited_call():
+        record_authorization_event("command", "cmd " + "x" * 3000, "approved")
+        logger.log_tool_call("internal__execute_command", {}, "ok", success=True)
+    entry = _entries(audit_dir)[0]
+    assert len(entry["confirmations"][0]["question"]) == MAX_QUESTION_LENGTH
 
 
 def test_sink_receives_every_record(audit_dir, tmp_path):
