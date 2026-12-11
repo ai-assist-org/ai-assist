@@ -1517,6 +1517,60 @@ def _inline_code_operands(name: str, args: list[str]) -> list[str] | None:
     return None
 
 
+def _sed_read_operands(args: list[str]) -> list[str] | None:
+    """Files a sed invocation reads: its input operands and -f/--file programs.
+
+    None when the command line is ambiguous (an in-place edit: -i's optional
+    suffix may be the next argument, and it writes anyway). Without -e/-f the
+    first operand is the script itself, not a file.
+    """
+    if any(a in ("-i", "--in-place") or a.startswith(("--in-place", "-i")) for a in args):
+        return None
+    operands: list[str] = []
+    has_program_flag = False  # a script came via -e or -f
+    i = 0
+    while i < len(args):
+        a = args[i]
+        if a == "--":
+            operands.extend(args[i + 1 :])
+            break
+        if a == "-" or not a.startswith("-"):
+            operands.append(a)
+        elif a in {"-e", "--expression"}:
+            if i + 1 < len(args):
+                has_program_flag = True
+                i += 1
+        elif a.startswith(("--expression=", "-e")) and a not in ("-n", "-E", "-r"):
+            has_program_flag = True
+        elif a in ("-f", "--file"):
+            if i + 1 < len(args):
+                operands.append(args[i + 1])
+                has_program_flag = True
+                i += 1
+        elif a.startswith("--file="):
+            operands.append(a.partition("=")[2])
+            has_program_flag = True
+        elif len(a) > 2 and a.startswith("-f"):
+            operands.append(a[2:])
+            has_program_flag = True
+        i += 1
+    if not has_program_flag and operands:
+        return operands[1:]  # the first operand is the script
+    return operands
+
+
+def _read_file_operands(name: str, args: list[str]) -> list[str] | None:
+    """The only arguments of a command that can name files it reads, when its
+    other arguments are code or flags — sed, awk and perl programs such as
+    /re/,/re/p look exactly like absolute paths. None: keep the generic
+    per-argument heuristics."""
+    if name == "sed":
+        return _sed_read_operands(args)
+    if name in _AWK_NAMES or name == "perl":
+        return _inline_code_operands(name, args)
+    return None
+
+
 def inline_code_file(command: str) -> str | None:
     """A file that inline code (awk program, perl -e, python -c) in the command reads, named on its
     command line (operand or `< file`): what internal__transform could process instead."""
@@ -3036,8 +3090,13 @@ class FilesystemTools:
             idx = _strip_transparent_wrappers(tokens, idx)
             if idx < len(tokens) and _resolve_command_token(tokens[idx]) in PRIVILEGE_WRAPPERS:
                 idx += 1
-            # skip the command word itself; validate only its arguments
-            for tok in tokens[idx + 1 :]:
+            # skip the command word itself; validate only its arguments. For
+            # sed/awk/perl, only the file operands: their inline programs look
+            # like paths (/re/,/re/p) but are code.
+            name = Path(_resolve_command_token(tokens[idx])).name if idx < len(tokens) else ""
+            operands = _read_file_operands(name, tokens[idx + 1 :]) if idx < len(tokens) else None
+            for_tok_list = operands if operands is not None else tokens[idx + 1 :]
+            for tok in for_tok_list:
                 if tok.startswith("-") or _SHELL_REDIRECT.match(tok) or not _looks_like_path(tok):
                     continue
                 expanded = os.path.expanduser(os.path.expandvars(tok))

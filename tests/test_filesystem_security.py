@@ -1769,6 +1769,81 @@ async def test_path_prompt_includes_triggering_command(tmp_path, monkeypatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "interpreter_command",
+    [
+        "sed -n '/def alpha/,/^def /p' {notes} | head -60",
+        "sed -n -e '/def alpha/,/^def /p' {notes}",
+        "sed 's/x/y/' {notes}",
+        "sed -f {prog} {notes}",
+    ],
+)
+async def test_interpreter_inline_program_is_not_asked_as_a_path(tmp_path, monkeypatch, interpreter_command):
+    """A sed range expression or an interpreter's program file is code, not a
+    path — even when it starts with '/' and looks exactly like an absolute
+    path. Only the command's file operands are path-checked (here: everything
+    is allowed, so no prompt at all)."""
+    monkeypatch.setattr("ai_assist.filesystem_tools.get_config_dir", lambda: tmp_path)
+    notes = tmp_path / "notes.txt"
+    notes.write_text("data\n")
+    prog = tmp_path / "strip.sed"
+    prog.write_text("s/x/y/\n")
+    config = AiAssistConfig(
+        anthropic_api_key="test",
+        allowed_commands=["sed", "awk", "perl", "head"],
+        allowed_paths=[str(tmp_path)],
+    )
+    tools = FilesystemTools(config, load_user_config=False)
+
+    prompts = []
+
+    async def track_path_callback(description: str) -> bool:
+        prompts.append(description)
+        return True
+
+    tools.path_confirmation_callback = track_path_callback
+
+    result = await tools.execute_tool(
+        "execute_command", {"command": interpreter_command.format(notes=notes, prog=prog)}
+    )
+
+    assert prompts == []
+    assert "Exit code: 0" in result, result
+
+
+@pytest.mark.asyncio
+async def test_interpreter_file_operand_is_still_path_checked(tmp_path, monkeypatch):
+    """Skipping the program must not skip the files: an operand outside the
+    allowed paths still prompts, and the prompted path names it — not the program."""
+    monkeypatch.setattr("ai_assist.filesystem_tools.get_config_dir", lambda: tmp_path)
+    notes = tmp_path / "notes.txt"
+    notes.write_text("data\n")
+    allowed = tmp_path / "allowed"
+    allowed.mkdir()
+    config = AiAssistConfig(
+        anthropic_api_key="test",
+        allowed_commands=["sed"],
+        allowed_paths=[str(allowed)],
+    )
+    tools = FilesystemTools(config, load_user_config=False)
+
+    prompts = []
+
+    async def track_path_callback(description: str) -> bool:
+        prompts.append(description)
+        return True
+
+    tools.path_confirmation_callback = track_path_callback
+
+    await tools.execute_tool("execute_command", {"command": "sed -n '/def x/,/^def /p' " + str(notes)})
+
+    assert len(prompts) == 1, prompts
+    first_line = prompts[0].split("\n", 1)[0]
+    assert str(notes) in first_line
+    assert "/def x" not in first_line
+
+
+@pytest.mark.asyncio
 async def test_compound_cd_allowed_path_skips_prompt(tmp_path, monkeypatch):
     """cd to an already-allowed path doesn't prompt"""
     monkeypatch.setattr("ai_assist.filesystem_tools.get_config_dir", lambda: tmp_path)
