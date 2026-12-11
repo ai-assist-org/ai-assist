@@ -703,23 +703,22 @@ async def test_path_callback_works_for_list_directory(tmp_path):
 
 
 def test_add_permanent_allowed_path(tmp_path):
-    """add_permanent_allowed_path persists path to JSON file"""
+    """add_permanent_allowed_path persists an existing path to JSON file"""
     config = AiAssistConfig(anthropic_api_key="test")
     tools = FilesystemTools(config, load_user_config=False)
 
-    new_path = str(tmp_path / "new-allowed")
+    new_path = tmp_path / "new-allowed"
+    new_path.mkdir()
 
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr("ai_assist.filesystem_tools.get_config_dir", lambda: tmp_path)
-        tools.add_permanent_allowed_path(new_path)
+        assert tools.add_permanent_allowed_path(str(new_path)) is True
 
-    from pathlib import Path
-
-    assert Path(new_path).resolve() in tools.allowed_paths
+    assert new_path.resolve() in tools.allowed_paths
 
     json_file = tmp_path / ALLOWED_PATHS_FILE
     data = json.loads(json_file.read_text())
-    assert new_path in data
+    assert str(new_path.resolve()) in data
 
 
 def test_add_permanent_allowed_path_no_duplicate(tmp_path):
@@ -727,16 +726,41 @@ def test_add_permanent_allowed_path_no_duplicate(tmp_path):
     config = AiAssistConfig(anthropic_api_key="test")
     tools = FilesystemTools(config, load_user_config=False)
 
-    new_path = str(tmp_path / "dup-path")
+    new_path = tmp_path / "dup-path"
+    new_path.mkdir()
 
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr("ai_assist.filesystem_tools.get_config_dir", lambda: tmp_path)
-        tools.add_permanent_allowed_path(new_path)
-        tools.add_permanent_allowed_path(new_path)
+        tools.add_permanent_allowed_path(str(new_path))
+        tools.add_permanent_allowed_path(str(new_path))
 
     json_file = tmp_path / ALLOWED_PATHS_FILE
     data = json.loads(json_file.read_text())
-    assert data.count(new_path) == 1
+    assert data.count(str(new_path.resolve())) == 1
+
+
+def test_add_permanent_allowed_path_refuses_nonexistent_path(tmp_path):
+    """ "always allow" must not save junk (a sed program prompted as a path):
+    an existing path, or the existing parent of a file being created."""
+    config = AiAssistConfig(anthropic_api_key="test")
+    tools = FilesystemTools(config, load_user_config=False)
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr("ai_assist.filesystem_tools.get_config_dir", lambda: tmp_path)
+        # neither "/def alpha" nor its parent exists: nothing saved
+        before = len(tools.allowed_paths)
+        assert tools.add_permanent_allowed_path("/def alpha/,/^def /p") is False
+        assert len(tools.allowed_paths) == before
+        # a file being created in an existing directory: the directory gets allowed
+        (tmp_path / "new").mkdir()
+        assert tools.add_permanent_allowed_path(str(tmp_path / "new" / "file.txt")) is True
+
+    from pathlib import Path
+
+    assert Path(tmp_path / "new").resolve() in tools.allowed_paths
+    json_file = tmp_path / ALLOWED_PATHS_FILE
+    data = json.loads(json_file.read_text())
+    assert data == [str(Path(tmp_path / "new").resolve())]
 
 
 def test_load_user_allowed_paths(tmp_path):

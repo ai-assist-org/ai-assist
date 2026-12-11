@@ -1886,9 +1886,20 @@ class FilesystemTools:
         except json.JSONDecodeError, OSError:
             pass
 
-    def add_permanent_allowed_path(self, path_str: str):
-        """Add a path to the persistent allowed paths list."""
+    def add_permanent_allowed_path(self, path_str: str) -> bool:
+        """Add a path to the persistent allowed paths list: an existing path,
+        or the existing parent directory of a file being created.
+
+        Returns False — saving nothing — when neither exists: the string is not
+        a path the allowlist could ever match (a sed program read as one), so
+        "always allow" stays a one-time approval.
+        """
         resolved = Path(path_str).expanduser().resolve()
+        if not resolved.exists():
+            resolved = resolved.parent
+        if not resolved.exists():
+            logger.warning("Security: never added to allowed paths (nothing exists there): %s", path_str)
+            return False
         if resolved not in self.allowed_paths:
             self.allowed_paths.append(resolved)
 
@@ -1901,10 +1912,12 @@ class FilesystemTools:
         except json.JSONDecodeError, OSError:
             existing = []
 
-        if path_str not in existing:
-            existing.append(path_str)
+        saved = str(resolved)
+        if saved not in existing:
+            existing.append(saved)
             with open(persist_path, "w") as f:
                 json.dump(existing, f, indent=2)
+        return True
 
     @staticmethod
     def _is_protected_config(path_str: str) -> bool:
