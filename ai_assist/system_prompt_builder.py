@@ -358,10 +358,13 @@ class SystemPromptBuilder:
 
             ``kg-synthesis`` connection discovery writes relationship edges
             between KG entities; without this step they are never read at
-            recall time.
+            recall time. For a directly-recalled neighbor the connection
+            itself is emitted instead — the description of *why* they are
+            linked is the part semantic search cannot carry.
             """
             lines: list[str] = []
             expanded_ids: list[str] = []
+            seen_rels: set[str] = set()
             limit = agent.KG_RELATIONSHIP_EXPANSION_LIMIT
             for anchor_id in anchor_ids:
                 if len(lines) >= limit:
@@ -372,15 +375,22 @@ class SystemPromptBuilder:
                     logger.exception("KG relationship expansion failed for anchor %s", anchor_id)
                     continue
                 for rel, rel_entity in related:
-                    if rel_entity.id in seen_ids or rel_entity.id == anchor_id:
-                        continue
-                    seen_ids.add(rel_entity.id)
-                    desc = rel.properties.get("description", "")
-                    note = f"{rel.rel_type} — {desc}" if desc else rel.rel_type
-                    lines.append(f"- [{rel_entity.entity_type}] {_related_summary(rel_entity)} (related: {note[:140]})")
-                    expanded_ids.append(rel_entity.id)
                     if len(lines) >= limit:
                         break
+                    if rel_entity.id == anchor_id or rel.id in seen_rels:
+                        continue
+                    desc = rel.properties.get("description", "")
+                    note = f"{rel.rel_type} — {desc}" if desc else rel.rel_type
+                    if rel_entity.id in seen_ids:
+                        if not desc:
+                            continue
+                        seen_rels.add(rel.id)
+                        lines.append(f"- [connection] {note[:140]}")
+                        continue
+                    seen_ids.add(rel_entity.id)
+                    seen_rels.add(rel.id)
+                    lines.append(f"- [{rel_entity.entity_type}] {_related_summary(rel_entity)} (related: {note[:140]})")
+                    expanded_ids.append(rel_entity.id)
             if expanded_ids:
                 kg.record_access(expanded_ids, "system_prompt_relationship_expansion")
             return lines

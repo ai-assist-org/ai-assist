@@ -31,7 +31,7 @@ The eval suite tests **tool selection from natural language** — the gap not co
 
 | Category | Cases | Tools Tested |
 |----------|-------|-------------|
-| Knowledge Graph | `kg-stats`, `kg-save`, `kg-search`, `kg-recent` | `kg_stats`, `save_knowledge`, `search_knowledge`, `kg_recent_changes` |
+| Knowledge Graph | `kg-stats`, `kg-save`, `kg-search`, `kg-recent`, `kg-relationship-recall` | `kg_stats`, `save_knowledge`, `search_knowledge`, `kg_recent_changes` |
 | Reports | `report-write`, `report-list`, `report-read` | `write_report`, `list_reports`, `read_report` |
 | Schedules | `schedule-list`, `schedule-create`, `action-schedule` | `list_schedules`, `create_monitor`/`create_task`, `schedule_action` |
 | Filesystem | `fs-read`, `fs-list`, `fs-search` | `read_file`, `list_directory`, `search_in_file` |
@@ -87,7 +87,7 @@ fixtures/
 
 The `fixtures/` directory is copied into the workspace root, so `fixtures/reports/status.md` becomes accessible at the `AI_ASSIST_REPORTS_DIR` path.
 
-**Context seeding** (optional `input.yaml` fields): `knowledge:` (list of `entity_type`/`key`/`content`) is inserted into the case's KG, and `notifications:` (list of `level`/`title`/`message`) is written as recent `/monitor` notifications, with the agent in interactive mode so it sees them.
+**Context seeding** (optional `input.yaml` fields): `knowledge:` (list of `entity_type`/`key`/`content`, optional `confidence`) is inserted into the case's KG; `relationships:` (list of `source`/`target` referencing seeded `key`s, optional `rel_type` and `description`) inserts relationship edges between them, as `kg-synthesis` connection discovery would; and `notifications:` (list of `level`/`title`/`message`) is written as recent `/monitor` notifications, with the agent in interactive mode so it sees them.
 
 **Response checks** (optional `annotations.yaml` fields, judged by `response_content`): `response_contains_any` (case-insensitive, at least one), `response_contains_all` (every one), `response_excludes` (none), `expect_weekday: true` (today's weekday) and `expect_date_offset_days: N` (today + N days as `YYYY-MM-DD`). The two date checks are skipped in replay, since a cassette holds the recording day's answer.
 

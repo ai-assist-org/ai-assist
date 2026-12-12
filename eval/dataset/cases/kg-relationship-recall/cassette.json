@@ -1,0 +1,35 @@
+{
+  "turns": [
+    {
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_vrtx_019Sg6b3FYyWtzFGECTpuHYP",
+          "name": "internal__search_knowledge",
+          "input": {
+            "semantic_query": "release notes format structure branding guidelines Pogo pangolin",
+            "limit": 10
+          }
+        }
+      ],
+      "stop_reason": "tool_use",
+      "usage": {
+        "input_tokens": 181,
+        "output_tokens": 86
+      }
+    },
+    {
+      "content": [
+        {
+          "type": "text",
+          "text": "Here's how to structure your alpha launch release notes, with your established guidelines applied:\n\n---\n\n## Alpha Launch Release Notes \u2014 Structure Guide\n\n### \ud83d\udd34 1. Breaking Changes (Lead with this \u2014 always first)\nSummarize any breaking changes at the very top, before features or fixes. This is non-negotiable per your team's convention. Use a clear, scannable list:\n\n```\n## \u26a0\ufe0f Breaking Changes\n- [Change 1]: What changed, what it replaces, and what users must do.\n- [Change 2]: ...\n```\n\n### \ud83d\udc3e 2. Branding / Document Header\nPer the branding guidelines approved at your last offsite, **Pogo the purple pangolin** must appear on every official branded document. Make sure the release notes header or cover includes Pogo's graphic/logo before distribution.\n\n### \ud83d\udccb 3. Suggested Full Structure\n\n```\n[Pogo the purple pangolin branding element]\n\n# Product Name \u2014 Alpha Release vX.Y.Z\nRelease Date: YYYY-MM-DD\n\n## \u26a0\ufe0f Breaking Changes\n- ...\n\n## \u2728 New Features\n- ...\n\n## \ud83d\udc1b Bug Fixes\n- ...\n\n## \ud83d\udd27 Known Issues / Limitations\n- ...\n\n## \ud83d\udcec How to Share Feedback\n- ...\n```\n\n---\n\n### Key Reminders\n| Rule | Detail |\n|------|--------|\n| **Breaking changes first** | Always the very first section |\n| **Pogo branding** | Required on every official document |\n| **Alpha caveats** | Be transparent about instability/limitations \u2014 set expectations |\n\nWould you like help drafting the actual content for any of these sections? \ud83d\ude80"
+        }
+      ],
+      "stop_reason": "end_turn",
+      "usage": {
+        "input_tokens": 1,
+        "output_tokens": 402
+      }
+    }
+  ]
+}

@@ -270,16 +270,23 @@ class TestLearningsRelationshipExpansion:
             confidence=0.9,
         )
         kg.insert_relationship(
-            rel_type="relates_to",
-            source_id=e1,
-            target_id=e2,
+            rel_type="caused_by",
+            source_id=e2,
+            target_id=e1,
             valid_from=datetime.now(),
+            properties={"description": "Overloaded nodes cause the deploy failures"},
         )
         agent = _make_agent(kg=kg)
         agent._current_query_text = "Why do deployments fail?"
         section = agent._get_kg_learnings_section()
+        # Each entity content appears exactly once (no duplicate entity lines)
         assert section.count("infrastructure timeouts") == 1
         assert section.count("Infrastructure timeouts") == 1
+        # The connection itself is still surfaced — the description is the
+        # information direct recall cannot carry
+        assert "[connection]" in section
+        assert "caused_by" in section
+        assert "Overloaded nodes cause" in section
 
     def test_expansion_capped(self):
         kg = KnowledgeGraph(":memory:")
