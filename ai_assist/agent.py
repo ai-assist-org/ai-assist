@@ -362,6 +362,11 @@ class AiAssistAgent:
     KG_LEARNINGS_CONTEXT_FRACTION = 0.015
     _CHARS_PER_TOKEN = 4
 
+    # Max entities pulled into the learnings section by one-hop expansion over
+    # KG relationships (connection-discovery edges) per query. Bounds the
+    # section when a matched entity has many relationships.
+    KG_RELATIONSHIP_EXPANSION_LIMIT = 10
+
     # Model-specific max output tokens
     # Source: https://docs.anthropic.com/en/docs/about-claude/models
     MODEL_MAX_TOKENS = {
