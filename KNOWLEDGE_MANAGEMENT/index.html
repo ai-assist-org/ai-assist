@@ -1526,7 +1526,7 @@
 <li>Structured knowledge (preferences, lessons, context, rationale) is extracted from the conversation when it is <strong>compacted</strong>, <strong>cleared</strong> (<code>/clear</code>), or when you <strong>exit</strong> an interactive session — each runs as a background task (synchronously on exit) so facts you stated (for example, where a piece of code lives) survive a growing context window and short sessions still contribute</li>
 <li>Re-stating a fact updates the existing entry rather than creating a duplicate (semantic key-reuse)</li>
 <li>A nightly <strong>KG synthesis</strong> task (configurable in <code>event-schedules.json</code>) snapshots new/changed reports and discovers connections between entities — it no longer mines conversations</li>
-<li>Agent can recall saved knowledge in future conversations</li>
+<li>Agent can recall saved knowledge in future conversations; when a recalled entity has connections from the nightly synthesis, the entities it links to are injected with it (one hop)</li>
 </ol>
 <h2 id="example">Example<a class="headerlink" href="#example" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>You: I prefer pytest over unittest for Python testing
