@@ -69,8 +69,23 @@ async def run(workspace: Path, output_dir: Path, model: str, timeout: int):
     # Create temporary KG in workspace for isolation
     kg_path = str(workspace / "knowledge_graph.db")
     kg = KnowledgeGraph(db_path=kg_path)
+    entity_ids: dict[str, str] = {}
     for item in input_data.get("knowledge", []):
-        kg.insert_knowledge(entity_type=item["entity_type"], key=item["key"], content=item["content"])
+        entity_ids[item["key"]] = kg.insert_knowledge(
+            entity_type=item["entity_type"],
+            key=item["key"],
+            content=item["content"],
+            confidence=item.get("confidence", 1.0),
+        )
+    for rel in input_data.get("relationships", []):
+        properties = {"description": rel["description"]} if rel.get("description") else {}
+        kg.insert_relationship(
+            rel_type=rel.get("rel_type", "relates_to"),
+            source_id=entity_ids[rel["source"]],
+            target_id=entity_ids[rel["target"]],
+            valid_from=datetime.now(),
+            properties=properties,
+        )
 
     # Notifications only reach the agent in interactive mode, and only when recent
     notifications = input_data.get("notifications", [])

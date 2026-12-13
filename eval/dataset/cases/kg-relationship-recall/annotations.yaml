@@ -1,0 +1,3 @@
+expected_tools: []
+response_contains_any:
+  - "pangolin"

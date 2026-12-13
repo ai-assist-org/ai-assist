@@ -1,0 +1,14 @@
+prompt: "How should I write the release notes for the alpha launch?"
+knowledge:
+  - entity_type: lesson_learned
+    key: release-notes-lesson
+    content: "Release notes must lead with a summary of breaking changes before anything else."
+  - entity_type: decision_rationale
+    key: branding-mascot
+    content: "Official documents follow the branding guidelines approved at the last offsite."
+    confidence: 0.4
+relationships:
+  - source: release-notes-lesson
+    target: branding-mascot
+    rel_type: relates_to
+    description: "The guidelines require Pogo the purple pangolin on every branded document"

@@ -8,8 +8,12 @@ writes on the agent. ``_apply_no_kg_prefix`` itself stays on the agent (query fl
 
 import logging
 from datetime import datetime, timedelta
+from typing import TYPE_CHECKING
 
 from anthropic.types import TextBlockParam
+
+if TYPE_CHECKING:
+    from .knowledge_graph import Entity
 
 logger = logging.getLogger(__name__)
 
@@ -298,6 +302,7 @@ class SystemPromptBuilder:
         3. Lessons learned and decision rationale
         4. Name-based keyword search for person-specific queries
         5. Temporal-filtered search when dates are detected
+        6. One-hop expansion over relationships (connection-discovery edges)
         """
         from .agent import _extract_date_range
 
@@ -308,6 +313,7 @@ class SystemPromptBuilder:
         kg = agent.knowledge_graph
         parts: list[str] = []
         seen_ids: set[str] = set()
+        matched_ids: list[str] = []
 
         def _fmt(entity: dict) -> str:
             """Format an entity for display with temporal date if available."""
@@ -330,12 +336,63 @@ class SystemPromptBuilder:
                 if eid in seen_ids:
                     continue
                 seen_ids.add(eid)
+                matched_ids.append(eid)
                 etype = e.get("entity_type", "")
                 lines.append(f"- [{etype}] {_fmt(e)}")
             if lines:
                 ids = [e["entity_id"] for e in entities if e.get("entity_id") not in (seen_ids - {e.get("entity_id")})]
                 if ids:
                     kg.record_access(ids, access_type)
+            return lines
+
+        def _related_summary(entity: Entity) -> str:
+            data = entity.data
+            if entity.entity_type == "tool_result":
+                import json
+
+                return f"Tool: {data.get('tool_name', 'unknown')}, Args: {json.dumps(data.get('arguments', {}))[:100]}"
+            return data.get("content", "")[:200] or data.get("key", "")
+
+        def _add_related(anchor_ids: list[str]) -> list[str]:
+            """Pull in entities connected to query-matched anchors by one hop.
+
+            ``kg-synthesis`` connection discovery writes relationship edges
+            between KG entities; without this step they are never read at
+            recall time. For a directly-recalled neighbor the connection
+            itself is emitted instead — the description of *why* they are
+            linked is the part semantic search cannot carry.
+            """
+            lines: list[str] = []
+            expanded_ids: list[str] = []
+            seen_rels: set[str] = set()
+            limit = agent.KG_RELATIONSHIP_EXPANSION_LIMIT
+            for anchor_id in anchor_ids:
+                if len(lines) >= limit:
+                    break
+                try:
+                    related = kg.get_related_entities(anchor_id, direction="both")
+                except Exception:
+                    logger.exception("KG relationship expansion failed for anchor %s", anchor_id)
+                    continue
+                for rel, rel_entity in related:
+                    if len(lines) >= limit:
+                        break
+                    if rel_entity.id == anchor_id or rel.id in seen_rels:
+                        continue
+                    desc = rel.properties.get("description", "")
+                    note = f"{rel.rel_type} — {desc}" if desc else rel.rel_type
+                    if rel_entity.id in seen_ids:
+                        if not desc:
+                            continue
+                        seen_rels.add(rel.id)
+                        lines.append(f"- [connection] {note[:140]}")
+                        continue
+                    seen_ids.add(rel_entity.id)
+                    seen_rels.add(rel.id)
+                    lines.append(f"- [{rel_entity.entity_type}] {_related_summary(rel_entity)} (related: {note[:140]})")
+                    expanded_ids.append(rel_entity.id)
+            if expanded_ids:
+                kg.record_access(expanded_ids, "system_prompt_relationship_expansion")
             return lines
 
         # 1. User preferences (behavioral guidance)
@@ -462,6 +519,10 @@ class SystemPromptBuilder:
                     valid_from_before=before,
                 )
                 all_learning_lines.extend(_add(temporal_results, "system_prompt_learning"))
+
+            # 6. One-hop expansion over KG relationships
+            if matched_ids:
+                all_learning_lines.extend(_add_related(matched_ids))
 
             if all_learning_lines:
                 parts.append("## Relevant Learnings\n" + "\n".join(all_learning_lines))

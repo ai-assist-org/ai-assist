@@ -1,6 +1,7 @@
 """Tests for KG auto-context injection and learning reinforcement in system prompt"""
 
 from datetime import datetime
+from unittest.mock import patch
 
 from ai_assist.agent import AiAssistAgent, _extract_date_range
 from ai_assist.config import AiAssistConfig
@@ -221,6 +222,171 @@ class TestGetKgLearningsSection:
         section = agent._get_kg_learnings_section()
         # Deploy lesson should appear, cake recipe should not (or appear after)
         assert "infrastructure timeouts" in section
+
+
+class TestLearningsRelationshipExpansion:
+    """One-hop expansion over connection-discovery edges in the learnings section"""
+
+    def test_related_entity_injected_from_matched_anchor(self):
+        kg = KnowledgeGraph(":memory:")
+        anchor = kg.insert_knowledge(
+            entity_type="lesson_learned",
+            key="deploy_lesson",
+            content="Deployment failures are usually infrastructure timeouts",
+            confidence=0.9,
+        )
+        neighbor = kg.insert_knowledge(
+            entity_type="project_context",
+            key="infra_setup",
+            content="The office sourdough starter is fed rye flour every Friday",
+            confidence=0.8,
+        )
+        kg.insert_relationship(
+            rel_type="caused_by",
+            source_id=neighbor,
+            target_id=anchor,
+            valid_from=datetime.now(),
+            properties={"description": "Friday feeding reminders interrupt the deploy pipeline"},
+        )
+        agent = _make_agent(kg=kg)
+        agent._current_query_text = "Why do deployments fail?"
+        section = agent._get_kg_learnings_section()
+        assert "sourdough starter" in section
+        assert "caused_by" in section
+        assert "feeding reminders" in section
+
+    def test_matched_neighbor_not_duplicated(self):
+        kg = KnowledgeGraph(":memory:")
+        e1 = kg.insert_knowledge(
+            entity_type="lesson_learned",
+            key="deploy_lesson",
+            content="Deployment failures are usually infrastructure timeouts",
+            confidence=0.9,
+        )
+        e2 = kg.insert_knowledge(
+            entity_type="project_context",
+            key="infra_context",
+            content="Infrastructure timeouts are seen during deployments",
+            confidence=0.9,
+        )
+        kg.insert_relationship(
+            rel_type="caused_by",
+            source_id=e2,
+            target_id=e1,
+            valid_from=datetime.now(),
+            properties={"description": "Overloaded nodes cause the deploy failures"},
+        )
+        agent = _make_agent(kg=kg)
+        agent._current_query_text = "Why do deployments fail?"
+        section = agent._get_kg_learnings_section()
+        # Each entity content appears exactly once (no duplicate entity lines)
+        assert section.count("infrastructure timeouts") == 1
+        assert section.count("Infrastructure timeouts") == 1
+        # The connection itself is still surfaced — the description is the
+        # information direct recall cannot carry
+        assert "[connection]" in section
+        assert "caused_by" in section
+        assert "Overloaded nodes cause" in section
+
+    def test_expansion_capped(self):
+        kg = KnowledgeGraph(":memory:")
+        anchor = kg.insert_knowledge(
+            entity_type="lesson_learned",
+            key="deploy_lesson",
+            content="Deployment failures are usually infrastructure timeouts",
+            confidence=0.9,
+        )
+        for i in range(15):
+            neighbor = kg.insert_knowledge(
+                entity_type="project_context",
+                key=f"tern_fact_{i}",
+                content=f"Arctic tern migration fact number {i} spans thousands of kilometres",
+                confidence=0.5,
+            )
+            kg.insert_relationship(
+                rel_type="relates_to",
+                source_id=anchor,
+                target_id=neighbor,
+                valid_from=datetime.now(),
+            )
+        agent = _make_agent(kg=kg)
+        agent._current_query_text = "Why do deployments fail?"
+        section = agent._get_kg_learnings_section()
+        related_lines = [line for line in section.split("\n") if "(related:" in line]
+        assert len(related_lines) == agent.KG_RELATIONSHIP_EXPANSION_LIMIT
+
+    def test_preferences_do_not_anchor_expansion(self):
+        """Preferences are always injected but must not pull in their neighbors"""
+        kg = KnowledgeGraph(":memory:")
+        pref = kg.insert_knowledge(
+            entity_type="user_preference",
+            key="report_style",
+            content="Prefers concise reports with bullet points",
+            confidence=0.9,
+        )
+        neighbor = kg.insert_knowledge(
+            entity_type="project_context",
+            key="tern_fact",
+            content="Arctic tern migration spans thousands of kilometres",
+            confidence=0.8,
+        )
+        kg.insert_relationship(
+            rel_type="relates_to",
+            source_id=pref,
+            target_id=neighbor,
+            valid_from=datetime.now(),
+        )
+        agent = _make_agent(kg=kg)
+        agent._current_query_text = "What is the capital of France?"
+        section = agent._get_kg_learnings_section()
+        assert "concise reports" in section
+        assert "(related:" not in section
+
+    def test_traversal_failure_is_graceful(self, monkeypatch):
+        kg = KnowledgeGraph(":memory:")
+        kg.insert_knowledge(
+            entity_type="lesson_learned",
+            key="deploy_lesson",
+            content="Deployment failures are usually infrastructure timeouts",
+            confidence=0.9,
+        )
+
+        def raise_db_error(*args, **kwargs):
+            raise RuntimeError("db locked")
+
+        monkeypatch.setattr(kg, "get_related_entities", raise_db_error)
+        agent = _make_agent(kg=kg)
+        agent._current_query_text = "Why do deployments fail?"
+        section = agent._get_kg_learnings_section()
+        assert "infrastructure timeouts" in section
+
+    def test_expansion_access_recorded(self):
+        kg = KnowledgeGraph(":memory:")
+        anchor = kg.insert_knowledge(
+            entity_type="lesson_learned",
+            key="deploy_lesson",
+            content="Deployment failures are usually infrastructure timeouts",
+            confidence=0.9,
+        )
+        neighbor = kg.insert_knowledge(
+            entity_type="project_context",
+            key="infra_setup",
+            content="The office sourdough starter is fed rye flour every Friday",
+            confidence=0.8,
+        )
+        kg.insert_relationship(
+            rel_type="caused_by",
+            source_id=neighbor,
+            target_id=anchor,
+            valid_from=datetime.now(),
+            properties={"description": "Friday feeding reminders interrupt the deploy pipeline"},
+        )
+        agent = _make_agent(kg=kg)
+        agent._current_query_text = "Why do deployments fail?"
+        with patch.object(kg, "record_access") as mock_access:
+            agent._get_kg_learnings_section()
+        contexts = [call.args[1] for call in mock_access.call_args_list]
+        assert "system_prompt_relationship_expansion" in contexts
 
 
 class TestGetKgAutoContextSection:

@@ -941,6 +941,7 @@ The knowledge graph automatically stores:
 **Learning Reinforcement**: Synthesized knowledge from the KG is automatically injected into the system prompt:
 - **User preferences** are always present so the assistant remembers your communication style and choices
 - **Lessons learned, project context, and decision rationale** are injected when semantically relevant to the current query (matched by meaning, not just keywords)
+- **Related entities** are pulled in with each match, following the connections discovered by `kg-synthesis` (e.g. a matching lesson now brings along the context it was caused by)
 
 **Auto Context Injection**: When you ask a question, relevant KG entities are automatically surfaced in the system prompt using semantic similarity, giving the assistant immediate context without needing to search.
 
