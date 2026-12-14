@@ -48,7 +48,7 @@ dev = [
     "ruff>=0.17.6",
     "mypy>=2.4.1",
     "types-PyYAML>=6.0.12.20260724",
-    "pylint>=4.1.4",
+    "pylint>=4.2.0",
     "bandit[toml]>=1.9.4",
     "types-jsonschema>=4.26.0.20261006",
 ]
@@ -209,7 +209,7 @@ dev = [
     "ruff>=0.17.6",
     "mypy>=2.4.1",
     "types-PyYAML>=6.0.12.20260724",
-    "pylint>=4.1.4",
+    "pylint>=4.2.0",
     "bandit[toml]>=1.9.4",
     "types-jsonschema>=4.26.0.20261006",
 ]
