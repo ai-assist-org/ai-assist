@@ -646,7 +646,12 @@ class AiAssistConfig(BaseModel):
     )
     # Tools exempt from the per-query result cache and loop detection (poll-safe,
     # e.g. async status checks). fnmatch patterns from AI_ASSIST_REPEATABLE_TOOLS.
-    repeatable_tools: list[str] = Field(default_factory=_env_repeatable_tools)
+    events_lease_ttl: float = Field(default_factory=lambda: float(os.getenv("AI_ASSIST_EVENTS_LEASE_TTL", "600")), gt=0)
+    events_max_retries: int = Field(default_factory=lambda: int(os.getenv("AI_ASSIST_EVENTS_MAX_RETRIES", "5")), gt=0)
+    events_rescan_interval: float = Field(
+        default_factory=lambda: float(os.getenv("AI_ASSIST_EVENTS_RESCAN_INTERVAL", "30")), gt=0
+    )
+    repeatable_tools: list[str] = Field(default_factory=lambda: ["internal__events_*", *_env_repeatable_tools()])
 
     # Adaptive truncation limits (percentage of context window)
     message_limit_pct: float = Field(
@@ -725,7 +730,6 @@ class AiAssistConfig(BaseModel):
             synthesis_effort=_env_role_effort("AI_ASSIST_SYNTHESIS_MODEL"),
             compaction_model=_env_role_model("AI_ASSIST_COMPACTION_MODEL"),
             compaction_effort=_env_role_effort("AI_ASSIST_COMPACTION_MODEL"),
-            repeatable_tools=_env_repeatable_tools(),
             effort=_env_effort() or _env_session_model_effort(),
             model_default_effort=_env_session_model_effort(),
             model_tier_efforts=_env_model_tier_efforts(),

@@ -548,3 +548,10 @@ If you discover a security vulnerability:
 - [Anthropic MCP Security Guidelines](https://modelcontextprotocol.io/specification/2025-03-26/basic/security)
 - [agentskills.io specification](https://agentskills.io/specification)
 - [Python subprocess security](https://docs.python.org/3/library/subprocess.html#security-considerations)
+
+### Event inbox
+
+Only trusted producers should have write access to an instance's event
+directory. Channels share the instance filesystem permissions. A producer
+can request workflow shutdown. Treat payloads as untrusted data and avoid
+interpolating them into shell commands. Purge follows the active permission mode. Autonomous mode can approve deletion without prompting.
