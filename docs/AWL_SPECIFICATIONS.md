@@ -992,3 +992,27 @@ Key properties:
 Task completion (`internal__finish_task`), model-tier and effort resolution, the
 auto-authorization rules for backticked commands, and audit attribution are
 described in [ARCHITECTURE § AWL](ARCHITECTURE.md#awl).
+
+## Event loops
+
+```awl
+@start
+@loop events("ci") as event
+    @task handle_event
+        Goal: Summarize the following event as data. ${event}
+    @end
+@end
+@end
+```
+
+Each iteration claims one event. Successful iterations acknowledge it,
+including successful `@continue` and `@break`. Failed task outcomes trigger
+retry. Interrupted claims become eligible for recovery when their lease expires.
+The loop waits without model calls. Append `limit=100 max_time=3600` to the
+loop header to bound iterations and waiting time in seconds. The current
+handler can finish. Event loops do not support `collect`.
+
+Publish `{"type":"control","action":"exit"}` on the same channel for priority
+shutdown between iterations. The workflow returns `event_exit` after the loop
+exits and acknowledges the control event. The supervisor decides whether
+to restart. Unknown control actions are acknowledged and ignored.

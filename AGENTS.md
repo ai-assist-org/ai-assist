@@ -32,6 +32,7 @@ pointers, not prose.
 | Tool visibility | `ai_assist/tool_disclosure.py` |
 | AWL | `ai_assist/awl_*.py`, `ai_assist/awl_executor.py` |
 | Knowledge graph | `ai_assist/knowledge_graph.py`, `kg_*.py`, `embedding.py` |
+| Event inbox | `ai_assist/event_inbox.py`, `ai_assist/events_tools.py` |
 | Actions / triggers | `ai_assist/action_*.py`, `event_source*.py` |
 | Sandbox | `ai_assist/sandbox.py`, `sandbox/` |
 | Skills, plugins | `ai_assist/skills_*.py`, `plugins_*.py` |
@@ -70,6 +71,7 @@ The full tree is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#code-map).
   current query's question. A retried stream does not spend turn budget.
 
 ### Tools
+- Keep inbox claims atomic and event tools uncached. Acknowledge exit controls only after the AWL event loop unwinds.
 
 - MCP tools are named `server_name__tool_name`.
 - A proxied `introspection__call_tool` call must be unwrapped before caching,

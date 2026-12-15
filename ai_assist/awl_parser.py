@@ -268,6 +268,22 @@ class AWLParser:
 
     def _parse_loop(self) -> LoopNode:
         line = self._require_line()
+        events = re.fullmatch(
+            r'@loop\s+events\("([\w.-]+)"\)\s+as\s+(\w+)(?:\s+limit=([1-9]\d*))?(?:\s+max_time=([1-9]\d*))?', line
+        )
+        if events:
+            channel, variable, limit_text, time_text = events.groups()
+            self._advance()
+            body = self._parse_body()
+            self._expect("@end")
+            return LoopNode(
+                "",
+                variable,
+                body,
+                limit=int(limit_text) if limit_text else None,
+                channel=channel,
+                max_time=int(time_text) if time_text else None,
+            )
         match = re.match(r"@loop\s+(\w+)\s+as\s+(\w+)(.*)", line)
         if not match:
             raise ParseError(self._pos + 1, "Invalid @loop syntax. Expected: @loop <collection> as <item> [limit=N]")

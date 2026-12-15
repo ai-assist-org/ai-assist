@@ -58,6 +58,8 @@ jobs:
 
       - name: Run the transform tests
         run: uv run pytest tests/test_transform_tools.py tests/test_transform_security.py
+      - name: Exercise native event watching
+        run: uv run pytest -n0 tests/test_event_inbox.py
 
   container-build:
     runs-on: ubuntu-latest

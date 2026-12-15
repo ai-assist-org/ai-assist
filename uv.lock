@@ -39,6 +39,7 @@ dependencies = [
     { name = "schedule" },
     { name = "sqlite-vec" },
     { name = "trafilatura" },
+    { name = "watchdog" },
 ]
 
 [package.optional-dependencies]
@@ -133,6 +134,7 @@ requires-dist = [
     { name = "sqlalchemy", marker = "extra == 'mlflow'", specifier = ">=2.1.10" },
     { name = "sqlite-vec", specifier = ">=0.1.9" },
     { name = "trafilatura", specifier = ">=2.4.0" },
+    { name = "watchdog", specifier = ">=7.1.1" },
     { name = "types-jsonschema", marker = "extra == 'dev'", specifier = ">=4.26.0.20261006" },
     { name = "types-pyyaml", marker = "extra == 'dev'", specifier = ">=6.0.12.20260724" },
     { name = "zensical", marker = "extra == 'docs'", specifier = ">=0.1.6,<0.2" },
