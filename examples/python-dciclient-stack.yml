@@ -1,0 +1,83 @@
+# Reference dev-stack manifest for python-dciclient — the deployment-tested
+# pilot of the dev stacks feature. On the bos2 coding-agent sandbox it ran
+# python-dciclient's integration suite (32/33 passed in ~28s) inside the
+# sandbox against a stack-provisioned PostgreSQL 16, with dci-control-server
+# imported in-process.
+#
+# Install: clone python-dciclient AND dci-control-server as siblings under
+# the instance workspace (<instance>/sandbox/workspace/distributedci/) and
+# copy this file to python-dciclient/.ai-assist/stack.yml on the branch the
+# agent works on. The check command's test file exists on PR branches
+# (e.g. python-dciclient#31), not on main.
+#
+# Notes from the live run:
+# - gevent is required: dci/app.py imports gevent.monkey at module level, so
+#   the suite fails without it.
+# - SQLALCHEMY_DATABASE_URI_PSYCOPG3 is the variable dci-control-server's
+#   settings.py reads (os.getenv("SQLALCHEMY_DATABASE_URI_PSYCOPG3", ...)).
+# - user/cap_add must match the image's entrypoint: the verified pairing for
+#   docker.io/library/postgres is cap_add only (no user field) — the
+#   entrypoint then runs as container-root, chowns the volume and setuids to
+#   its own postgres account. A non-root user makes cap_add ineffective
+#   (non-root + userns), so initdb dies on permissions. The user: "26:26"
+#   form pairs with the RHEL postgresql image, which requires
+#   registry.redhat.io credentials (registry.access.redhat.com refuses
+#   anonymous pulls).
+# - The one failing test, test_job_download_file_by_name, reaches
+#   dci-files.s3.amazonaws.com: it is the natural acceptance test for the
+#   operator-approved stack egress flow once an allowlisted instance exists.
+version: 1
+
+packages:
+  - postgresql
+
+python:
+  requirements:
+    - requests
+    - PyYAML
+    - PrettyTable
+    - dciauth
+    - pytest
+    - mock
+    - responses
+    - boto3
+    - pyjwt
+    - cryptography
+    - pyparsing
+    - pytz
+    - six
+    - "psycopg[binary,pool]"
+    - pyOpenSSL
+    - jsonschema
+    - SQLAlchemy
+    - SQLAlchemy-Utils
+    - alembic
+    - passlib
+    - kombu
+    - redis
+    - tenacity
+    - defusedxml
+    - flask
+    - jinja2
+    - markupsafe
+    - itsdangerous
+    - werkzeug
+    - gevent
+  extra_path:
+    - /workspace/workspace/distributedci/dci-control-server
+
+services:
+  postgres:
+    image: docker.io/library/postgres:16
+    cap_add: [CHOWN, SETUID, DAC_OVERRIDE]
+    env:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: dci
+    health: pg_isready -U postgres
+
+env:
+  SQLALCHEMY_DATABASE_URI_PSYCOPG3: postgresql+psycopg://postgres:postgres@postgres/dci
+
+check:
+  - pytest tests/shell_commands/test_resolver.py -q

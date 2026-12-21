@@ -7,6 +7,7 @@
     "gateway-cloud-softwarefactory.apps.ocp.cloud.ci.centos.org": "full_dlp",
     "redhat.atlassian.net": "none"
   },
+  "stack_destinations": {},
   "required_sources": {
     "redhat.atlassian.net": "dci-mcp-server"
   },

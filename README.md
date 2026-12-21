@@ -774,6 +774,122 @@ servers:
 
 The instances root directory is configurable via `AI_ASSIST_INSTANCES_DIR` (default: `~/.ai-assist-instances`).
 
+#### Dev Stacks (per-repo services and environment)
+
+A repository can declare the development stack its tests need in
+`.ai-assist/stack.yml`; the sandbox picks it up from the clones under the
+instance workspace (host `sandbox/workspace/<org>/<repo>`,
+`/workspace/workspace/<org>/<repo>` in the container) on every start, so an
+agent that clones the repo gets its services without a new sandbox. Instance
+creation records its parameters in `init.json`; starting an instance
+re-renders `compose.yaml` from them plus the workspace manifests — keeping
+`/sandbox mount add` bindings and any deployment tuning such as a pinned
+`userns_mode` — so editing or deleting a manifest takes effect on the next
+start. Instances created
+before this feature have no `init.json` and must be recreated before a stack
+manifest can be applied.
+
+```yaml
+version: 1
+
+packages: [postgresql-server]           # dnf, baked into an image layer
+
+python:
+  requirements: [psycopg[binary]>=3.1]  # pip, baked into the same layer
+  extra_path: [/workspace/workspace/dci-control-server]  # importable sibling
+
+services:
+  postgres:
+    image: docker.io/library/postgres:16
+    cap_add: [CHOWN, SETUID, DAC_OVERRIDE]  # entrypoint-managed images need their own profile
+    env: {POSTGRES_DB: dci}
+    health: pg_isready -U postgres
+    seed: pg_restore -h postgres -U postgres -d dci /stack/tests/data/restore.dump
+
+env:
+  SQLALCHEMY_DATABASE_URI: postgresql://postgres@postgres/dci
+
+egress:                                 # requests — need operator approval
+  - host: api.distributed-ci.io
+    profile: full_dlp
+
+check:
+  - pg_isready -h postgres
+  - pytest tests/shell_commands/test_resolver.py -q
+```
+
+- `services` are compose sidecars next to the sandbox's own: same network
+  (with DNS, so `postgresql://...@postgres/...` resolves), same egress
+  guarding when the instance has the egress-proxy feature, and health-gated
+  startup. `health` is the command the container must satisfy before the
+  sandbox reports the service ready.
+- Images whose entrypoint manages privileges themselves (postgres, most
+  databases) cannot run under the sandbox's blanket `cap_drop: ALL` +
+  `no-new-privileges` hardening; declare `user` and/or `cap_add` on the
+  service to run it with its own profile — for the official postgres image
+  the verified pairing is `cap_add` only (the entrypoint runs as
+  container-root and switches to its own account), while `user: "26:26"`
+  pairs with the RHEL image and its registry.redhat.io credentials. The
+  service's network namespace stays egress-guarded either way.
+- `seed` runs once the service is healthy, in a one-shot container of the
+  same image sharing the service's network namespace (reach it as
+  `localhost`), with the repo mounted read-only at `/stack`. It reruns on
+  every start, so it must be idempotent.
+- `env` is exported to the ai-assist container (and to every command it
+  runs). Keys reserved for the sandbox runtime — credentials, proxies,
+  `PATH`/`HOME`/`TZ` — are refused.
+- `packages` and `python.requirements` are installed at **build time**: on
+  every start the sandbox builds an image layer on top of the instance image
+  (`dnf install` + `pip install`) and runs the agent container from it. The
+  layer is cached by manifest hash + base image id, so the first start of a
+  stack is slower and every later start — including on another instance with
+  the same stack — reuses it without rebuilding. Building happens on the
+  host, so no PyPI or distro egress is opened inside the sandbox. A build
+  failure degrades to the base image: the reason is recorded in `stack.json`
+  and warned about instead of blocking the agent.
+- `python.extra_path` entries become `PYTHONPATH`.
+- `egress` entries are destination *requests* (`host` + `profile`): they take
+  effect only when the operator pre-approves the exact host and profile in
+  the `stack_destinations` mapping of the egress policy (the file passed to
+  `--egress-policy`, or `ai_assist/sandbox_templates/egress_rules.json` by
+  default). Approved destinations are pinned into the instance's
+  `egress/policy/policy.json` like any other and stay current through the
+  start-time refresh; a request that no longer has a matching manifest — or
+  approval — is removed again on the next start. The operator's own
+  destinations are never touched. Refused requests never block the start:
+  they are recorded in `stack.json` and warned about, so the manifest alone
+  can never open an egress hole.
+- `check` is the machine-readable contract that the stack works: gate AWL
+  tasks on them instead of probing by trial and error.
+
+A deployment-tested reference manifest lives at
+[examples/python-dciclient-stack.yml](examples/python-dciclient-stack.yml):
+it runs python-dciclient's integration suite (32/33 in ~28s on the pilot
+sandbox) against a stack-provisioned PostgreSQL 16, with dci-control-server
+imported in-process via `extra_path`. Its header records the live-run notes —
+the required gevent dependency, the environment variable
+dci-control-server reads, and the one test that needs an operator-approved
+egress destination (`dci-files.s3.amazonaws.com`), the natural acceptance
+test for that flow.
+
+The applied state lives in `sandbox/.ai-assist/stack.json`: per-service
+`status` (`ready`/`unavailable`) with a `reason`, the seed result, the applied
+image layer, the egress approvals and refusals, and each manifest's check
+commands. A service that cannot start is recorded there and warned about
+instead of blocking the agent, so it can state the limitation. With the
+instance installed as a systemd service, a service with a `health` command
+blocks startup until it is healthy (the unit waits for it); a service without
+one is never waited for, and the unit allows 15 minutes of start time so a
+first-time image build is not cut short.
+
+Trust model: manifests come from the repositories the agent works on, which
+are not trusted to open egress holes or to pick arbitrary image content.
+Egress requests flow only through the operator-curated `stack_destinations`
+allowlist; `packages` and `python.requirements` are restricted to plain
+package names and requirement specifiers. A manifest that cannot be parsed
+fails the start with `Sandbox cannot start:` and a named reason; provisioning
+failures (image build, DNS) degrade with a recorded reason instead.
+
 #### MCP Prompts in Tasks
 
 Execute MCP prompts directly from periodic tasks for consistent, automated workflows:

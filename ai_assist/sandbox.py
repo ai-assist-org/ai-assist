@@ -4,7 +4,6 @@ import ipaddress
 import json
 import logging
 import os
-import re
 import shutil
 import socket
 import subprocess
@@ -25,6 +24,8 @@ from .sandbox_egress import (
     refresh_destinations,
     write_proxy,
 )
+from .sandbox_stack import apply_stacks, record_stack_status
+from .stack_manifest import RenderedStack
 
 logger = logging.getLogger(__name__)
 
@@ -107,13 +108,22 @@ DCI_DOWNLOADS_VOLUME = f"./sandbox/{DCI_DOWNLOADS_DIR}:{DCI_DOWNLOADS_PATH}:rw,z
 
 
 def _build_compose(
-    features: set[str], image: str = DEFAULT_IMAGE, timezone: str | None = None, egress_hosts: list[str] | None = None
+    features: set[str],
+    image: str = DEFAULT_IMAGE,
+    timezone: str | None = None,
+    egress_hosts: list[str] | None = None,
+    stack: RenderedStack | None = None,
 ) -> dict:
     """Build compose dict with only the requested features.
 
     The timezone goes to every container: it decides when the agent's scheduled
     actions fire, and keeps the clock of the files they share and of their logs
     the same.  Tools that must answer in UTC do so explicitly, whatever TZ says.
+
+    ``stack`` renders the per-repo development stacks (see sandbox_stack.py)
+    into the compose: its services join this network like the MCP sidecars —
+    and are egress-guarded the same way when that feature is on — while its
+    environment is exported to the ai-assist container.
     """
     volumes = [
         "./sandbox:/workspace:rw,z",
@@ -140,6 +150,8 @@ def _build_compose(
         "AI_ASSIST_MODEL_MAX_TOKENS": "${AI_ASSIST_MODEL_MAX_TOKENS:-}",
         "AI_ASSIST_MODEL_CONTEXT_WINDOW": "${AI_ASSIST_MODEL_CONTEXT_WINDOW:-}",
     }
+    if stack:
+        environment.update(stack.env)
     if "web" not in features:
         # An agent triaging private work would send it to search providers
         environment["AI_ASSIST_WEB_SEARCH_ENABLED"] = "false"
@@ -194,7 +206,7 @@ def _build_compose(
         "networks": ["mcp-net"],
     }
 
-    network: dict = {"driver": "bridge"}
+    network: dict = {"driver": "bridge", "dns_enabled": True}
     if "egress-proxy" in features:
         network["internal"] = True
         security_opt.append("no-new-privileges:true")
@@ -202,6 +214,8 @@ def _build_compose(
     if security_opt:
         ai_assist_service["security_opt"] = security_opt
     services: dict = {"ai-assist": ai_assist_service}
+    if stack:
+        services.update(stack.services)
 
     if "dci" in features:
         ai_assist_service.setdefault("depends_on", {})["dci-mcp-server"] = {"condition": "service_healthy"}
@@ -284,6 +298,28 @@ def _build_compose(
     if "egress-proxy" in features:
         networks["upstream"] = {"driver": "bridge"}
         services["egress-proxy"] = proxy_service(services, [host.partition(":")[0] for host in egress_hosts or []])
+    if stack and stack.services:
+        # A service that declares its own runtime profile (user, capabilities)
+        # opts out of the blanket workload hardening: its entrypoint manages
+        # privileges itself, and its network namespace stays egress-guarded.
+        for name in stack.services:
+            service = services[name]
+            profile = service.pop("_stack_profile", None)
+            if profile is None:
+                continue
+            if profile["user"] is not None:
+                service["user"] = profile["user"]
+            service["cap_add"] = profile["cap_add"]
+            service.pop("cap_drop", None)
+            service["security_opt"] = [
+                opt for opt in service.get("security_opt", []) if opt != "no-new-privileges:true"
+            ]
+            if not service["security_opt"]:
+                del service["security_opt"]
+    if stack and stack.seed_services:
+        # Attached after the egress wrapping: a seed shares its service's
+        # (guarded) network namespace, so it needs no guard of its own.
+        services.update(stack.seed_services)
     if timezone:
         for service in services.values():
             service.setdefault("environment", {})["TZ"] = timezone
@@ -362,11 +398,26 @@ def _parse_features(feature_str: str | None) -> set[str]:
     return features
 
 
+def _validate_stack_destinations(stack_destinations: dict) -> None:
+    """Validate the operator-curated egress allowlist for stack manifests."""
+    from .stack_manifest import EGRESS_HOST_PATTERN
+
+    if not isinstance(stack_destinations, dict):
+        raise ValueError("stack_destinations must be a mapping of host to profile")
+    for host, profile in stack_destinations.items():
+        if not EGRESS_HOST_PATTERN.fullmatch(host):
+            raise ValueError(f"Invalid stack destination hostname: {host!r}")
+        if profile not in PROFILES:
+            raise ValueError(f"Invalid stack destination profile: {host}:{profile}")
+
+
 def _relay_config(hosts: list[str]) -> dict:
+    from .stack_manifest import EGRESS_HOST_PATTERN
+
     policy = {}
     for spec in hosts:
         host, _, profile = spec.partition(":")
-        if not re.fullmatch(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}", host):
+        if not EGRESS_HOST_PATTERN.fullmatch(host):
             raise ValueError(f"Invalid egress hostname: {host!r}")
         profile = profile or (
             "secrets_only"
@@ -427,6 +478,7 @@ def sandbox_init(
     dci_github_tools = rules.get("dci_github_tools", True)
     if not isinstance(dci_github_tools, bool):
         raise ValueError("dci_github_tools must be a boolean")
+    _validate_stack_destinations(rules.get("stack_destinations", {}))
     if "dci" in features and not dci_github_tools:
         # The DCI server registers its GitHub tools only when this token is set.
         compose["services"]["dci-mcp-server"]["environment"]["GITHUB_TOKEN"] = ""
@@ -474,6 +526,22 @@ def sandbox_init(
 
     with open(instance / "compose.yaml", "w") as f:
         yaml.dump(compose, f, default_flow_style=False, sort_keys=False)
+
+    # The dev stacks start path re-renders compose.yaml from these parameters
+    # plus the workspace stack manifests, so regeneration is deterministic.
+    (instance / "init.json").write_text(
+        json.dumps(
+            {
+                "features": sorted(features),
+                "image": image,
+                "timezone": timezone,
+                "egress_hosts": egress_hosts,
+                "egress_subnet": egress_subnet,
+                "egress_upstream_subnet": egress_upstream_subnet,
+            },
+            indent=2,
+        )
+    )
 
     _write_allowed_commands(sandbox / ".ai-assist" / "allowed_commands.json", features)
     if "dci" in features:
@@ -571,6 +639,10 @@ def sandbox_run(name: str, mode_args: list[str]) -> None:
 
     compose = _compose_cmd(instance)
 
+    # Re-render compose for the workspace's stack manifests before anything
+    # reads it; loud when a manifest cannot be provisioned.
+    apply_stacks(instance)
+
     # The launcher loads its own .env. Pass the instance's service settings
     # explicitly so compose cannot substitute the launcher's model or tokens.
     declared = yaml.safe_load((instance / "compose.yaml").read_text())["services"]
@@ -589,7 +661,7 @@ def sandbox_run(name: str, mode_args: list[str]) -> None:
             check=False,
         )
 
-        mcp_services = _get_mcp_services(instance)
+        mcp_services = [name for name in _get_mcp_services(instance) if not name.endswith("-seed")]
         if mcp_services:
             subprocess.run(
                 [*compose, "up", "-d", *mcp_services],
@@ -598,6 +670,9 @@ def sandbox_run(name: str, mode_args: list[str]) -> None:
                 check=True,
             )
             _wait_for_mcp_servers(compose, instance)
+        # Health-gates the stack services and runs their seed sidecars; a
+        # service that cannot start is recorded, not blocking.
+        record_stack_status(instance, compose)
 
         run_flags = ["--rm"]
         if sys.stdin.isatty():
@@ -671,18 +746,26 @@ def _mcp_ready_commands(instance: Path, compose_cmd: str) -> list[str]:
     "service_healthy" condition would never be met and ai-assist would never
     start.  Running the healthcheck here satisfies it.
     """
-    services = _get_mcp_services(instance)
+    compose_file = instance / "compose.yaml"
+    services_data = yaml.safe_load(compose_file.read_text()).get("services", {})
+    services = [name for name in services_data if name != "ai-assist"]
     if not services:
         return []
     podman = shutil.which("podman") or "podman"
     owners = [svc for svc in services if svc.endswith("-network") or svc == "egress-proxy"]
-    workloads = [svc for svc in services if svc not in owners]
+    # Seed sidecars start after their service is healthy; podman does not run
+    # healthcheck timers under systemd, so the condition is met below instead.
+    workloads = [svc for svc in services if svc not in owners and not svc.endswith("-seed")]
+    seeds = sorted(svc for svc in services if svc.endswith("-seed"))
+    healthchecked = {name for name, svc in services_data.items() if svc.get("healthcheck")}
     lines = []
     for service in owners + workloads:
         if owners and service == owners[0]:
             lines.append(f"ExecStartPre={compose_cmd} up -d {' '.join(owners)}")
         if workloads and service == workloads[0]:
             lines.append(f"ExecStartPre={compose_cmd} up -d {' '.join(workloads)}")
+        if service not in healthchecked:
+            continue
         # $$ is a literal $ for systemd; the container is found by its compose labels
         container = (
             f"$$({podman} ps -q --filter label=io.podman.compose.project={instance.name} "
@@ -692,6 +775,8 @@ def _mcp_ready_commands(instance: Path, compose_cmd: str) -> list[str]:
             f"ExecStartPre=/bin/sh -c 'until c={container}; "
             f'[ -n "$$c" ] && {podman} healthcheck run "$$c" >/dev/null 2>&1; do sleep 2; done\''
         )
+    if seeds:
+        lines.append(f"ExecStartPre={compose_cmd} up -d {' '.join(seeds)}")
     return lines
 
 
@@ -702,11 +787,13 @@ def _sandbox_service_content(name: str, instance: Path) -> str:
     compose_cmd = " ".join(compose)
     current_path = os.environ.get("PATH", "/usr/local/bin:/usr/bin:/bin")
     # The Guard addon loads policy.json once at startup: re-resolve the pinned
-    # destination addresses before the first container starts.
-    refresh = []
+    # destination addresses before the first container starts. The stack apply
+    # must run before it: it re-renders compose.yaml for the workspace's dev
+    # stack manifests, and everything below reads the regenerated file.
+    prestart = [f"ExecStartPre={sys.executable} -m ai_assist.sandbox_stack {instance}"]
     services = yaml.safe_load((instance / "compose.yaml").read_text())["services"]
     if "egress-proxy" in services:
-        refresh = [f"ExecStartPre={sys.executable} -m ai_assist.sandbox_egress {instance}"]
+        prestart.append(f"ExecStartPre={sys.executable} -m ai_assist.sandbox_egress {instance}")
 
     lines = [
         "[Unit]",
@@ -719,12 +806,14 @@ def _sandbox_service_content(name: str, instance: Path) -> str:
         f"WorkingDirectory={instance}",
         f"Environment=PATH={current_path}",
         "Environment=PYTHONUNBUFFERED=1",
-        *refresh,
+        *prestart,
         *_mcp_ready_commands(instance, compose_cmd),
         f"ExecStart={compose_cmd} up",
         f"ExecStop={compose_cmd} down",
         "Restart=on-failure",
         "RestartSec=10s",
+        # The stack apply may build an image layer (dnf/pip) before starting.
+        "TimeoutStartSec=900",
         "",
         "[Install]",
         "WantedBy=default.target",
@@ -748,6 +837,7 @@ def sandbox_service(name: str, action: str, extra_args: list[str] | None = None)
             sys.exit(1)
 
         # Set ai-assist command to /monitor in the compose
+        apply_stacks(instance)
         compose_file = instance / "compose.yaml"
         data = yaml.safe_load(compose_file.read_text())
         _check_inspection_files(instance, data["services"])

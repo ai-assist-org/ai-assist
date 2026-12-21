@@ -788,7 +788,11 @@ class TestSandboxService:
 
         instance = self._instance(tmp_path, set())
         content = _sandbox_service_content("svc", instance)
-        assert not [line for line in content.splitlines() if line.startswith("ExecStartPre=")]
+        pre = [line for line in content.splitlines() if line.startswith("ExecStartPre=")]
+        # The stack apply pre-start step is always emitted (a no-op without
+        # manifests); nothing may wait for containers that do not exist.
+        assert len(pre) == 1 and "sandbox_stack" in pre[0]
+        assert not any("up -d" in p or "healthcheck run" in p for p in pre)
 
     def test_service_refreshes_egress_destinations_before_start(self, tmp_path):
         """The Guard pins its connections at startup; a restart must load fresh addresses."""
