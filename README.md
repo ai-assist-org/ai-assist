@@ -656,7 +656,10 @@ merges and workflow dispatches, are refused in this deployment.
 Set `JIRA_EMAIL` and `JIRA_API_TOKEN` in the instance's `.env` for Jira reads.
 An operator-provided JSON file in the same format is also accepted. With
 neither option the allowlist is empty. Init resolves configured hosts to public IPv4 addresses and prepares
-the embedding cache before starting the isolated stack. Rootless network
+the embedding cache before starting the isolated stack. Every start re-resolves
+those addresses and keeps the pinned ones when DNS is unavailable or no longer
+returns public IPv4 addresses, so a transient resolver outage cannot block
+startup. Rootless network
 guards own the workload network namespaces and record refused direct packets
 before the kernel rejects them. Containers in the same sandbox instance can
 communicate directly on any port; external traffic still follows the egress
@@ -686,8 +689,10 @@ outgoing objects, and inspect them. Ordinary `git push` commands work without
 special Git settings. A push is refused if a base cannot be retrieved or inspected.
 The policy and CA key stay outside the
 workspace. Run `ai-assist /sandbox status <name>` for the policy location;
-request decisions are in the instance's `audit/egress.jsonl`. Recreate
-the instance if upstream addresses change. Existing relay instances retain
+request decisions are in the instance's `audit/egress.jsonl`. Starting an
+instance re-resolves its pinned upstream addresses, so a moved destination
+needs no operator action. Recreate the instance to change the allowed hosts;
+existing relay instances retain
 their generated configuration until recreated.
 
 Inject any existing host directory read-only with

@@ -18,7 +18,13 @@ from dotenv import dotenv_values
 
 from .egress_guard import PROFILES
 from .output import console_print
-from .sandbox_egress import configure_egress_subnet, private_bridge_subnet, proxy_service, write_proxy
+from .sandbox_egress import (
+    configure_egress_subnet,
+    private_bridge_subnet,
+    proxy_service,
+    refresh_destinations,
+    write_proxy,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -546,6 +552,9 @@ def _check_inspection_files(instance: Path, services: dict) -> None:
     ):
         if not (instance / filename).is_file():
             raise SystemExit(f"Sandbox cannot start: missing inspection file {filename}")
+    changed = refresh_destinations(instance)
+    if changed:
+        console_print(f"Refreshed egress destination addresses: {', '.join(sorted(changed))}")
 
 
 def sandbox_run(name: str, mode_args: list[str]) -> None:
@@ -692,6 +701,12 @@ def _sandbox_service_content(name: str, instance: Path) -> str:
     compose[0] = shutil.which(compose[0]) or compose[0]
     compose_cmd = " ".join(compose)
     current_path = os.environ.get("PATH", "/usr/local/bin:/usr/bin:/bin")
+    # The Guard addon loads policy.json once at startup: re-resolve the pinned
+    # destination addresses before the first container starts.
+    refresh = []
+    services = yaml.safe_load((instance / "compose.yaml").read_text())["services"]
+    if "egress-proxy" in services:
+        refresh = [f"ExecStartPre={sys.executable} -m ai_assist.sandbox_egress {instance}"]
 
     lines = [
         "[Unit]",
@@ -704,6 +719,7 @@ def _sandbox_service_content(name: str, instance: Path) -> str:
         f"WorkingDirectory={instance}",
         f"Environment=PATH={current_path}",
         "Environment=PYTHONUNBUFFERED=1",
+        *refresh,
         *_mcp_ready_commands(instance, compose_cmd),
         f"ExecStart={compose_cmd} up",
         f"ExecStop={compose_cmd} down",
