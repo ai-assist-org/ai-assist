@@ -800,9 +800,8 @@ python:
 
 services:
   postgres:
-    image: registry.access.redhat.com/rhel9/postgresql-16:latest
-    user: "26:26"                        # entrypoint-managed images need their own profile
-    cap_add: [CHOWN, SETUID, DAC_OVERRIDE]
+    image: docker.io/library/postgres:16
+    cap_add: [CHOWN, SETUID, DAC_OVERRIDE]  # entrypoint-managed images need their own profile
     env: {POSTGRES_DB: dci}
     health: pg_isready -U postgres
     seed: pg_restore -h postgres -U postgres -d dci /stack/tests/data/restore.dump
@@ -827,8 +826,11 @@ check:
 - Images whose entrypoint manages privileges themselves (postgres, most
   databases) cannot run under the sandbox's blanket `cap_drop: ALL` +
   `no-new-privileges` hardening; declare `user` and/or `cap_add` on the
-  service to run it with its own profile. The service's network namespace
-  stays egress-guarded either way.
+  service to run it with its own profile — for the official postgres image
+  the verified pairing is `cap_add` only (the entrypoint runs as
+  container-root and switches to its own account), while `user: "26:26"`
+  pairs with the RHEL image and its registry.redhat.io credentials. The
+  service's network namespace stays egress-guarded either way.
 - `seed` runs once the service is healthy, in a one-shot container of the
   same image sharing the service's network namespace (reach it as
   `localhost`), with the repo mounted read-only at `/stack`. It reruns on

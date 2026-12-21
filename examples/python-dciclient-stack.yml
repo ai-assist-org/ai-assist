@@ -15,8 +15,14 @@
 #   the suite fails without it.
 # - SQLALCHEMY_DATABASE_URI_PSYCOPG3 is the variable dci-control-server's
 #   settings.py reads (os.getenv("SQLALCHEMY_DATABASE_URI_PSYCOPG3", ...)).
-# - user/cap_add must match the image's postgres account (26 is the RHEL
-#   postgresql image convention; docker.io/library/postgres uses 999).
+# - user/cap_add must match the image's entrypoint: the verified pairing for
+#   docker.io/library/postgres is cap_add only (no user field) — the
+#   entrypoint then runs as container-root, chowns the volume and setuids to
+#   its own postgres account. A non-root user makes cap_add ineffective
+#   (non-root + userns), so initdb dies on permissions. The user: "26:26"
+#   form pairs with the RHEL postgresql image, which requires
+#   registry.redhat.io credentials (registry.access.redhat.com refuses
+#   anonymous pulls).
 # - The one failing test, test_job_download_file_by_name, reaches
 #   dci-files.s3.amazonaws.com: it is the natural acceptance test for the
 #   operator-approved stack egress flow once an allowlisted instance exists.
@@ -63,7 +69,6 @@ python:
 services:
   postgres:
     image: docker.io/library/postgres:16
-    user: "26:26"
     cap_add: [CHOWN, SETUID, DAC_OVERRIDE]
     env:
       POSTGRES_USER: postgres

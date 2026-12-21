@@ -104,7 +104,9 @@ class TestLoadStacks:
         assert rendered.state["manifests"][0]["checks"] == ["pytest tests/shell_commands/test_resolver.py -q"]
         compose = _build_compose({"egress-proxy"}, egress_hosts=["model.example.org:full_dlp"], stack=rendered)
         postgres = compose["services"]["postgres"]
-        assert postgres["user"] == "26:26"
+        # The verified runtime pairing: cap_add only, so the entrypoint runs
+        # as container-root and manages the switch to its own account.
+        assert "user" not in postgres
         assert "SETUID" in postgres["cap_add"]
         assert "cap_drop" not in postgres
         assert "no-new-privileges:true" not in postgres.get("security_opt", [])
