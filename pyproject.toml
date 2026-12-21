@@ -35,7 +35,7 @@ eval = [
 docs = [
     "ghp-import>=2.1.0",
     "pymdown-extensions>=13.1.2",
-    "zensical>=0.1.6,<0.2",
+    "zensical>=0.1.7,<0.2",
 ]
 dev = [
     "pytest>=9.2.0",
