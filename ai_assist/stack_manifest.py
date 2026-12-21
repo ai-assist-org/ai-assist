@@ -1,0 +1,125 @@
+"""Per-repo development stack manifests (``.ai-assist/stack.yml`` in a workspace clone).
+
+A repo declares the development stack its tests need — extra compose services,
+environment, and verification commands — so a sandbox is provisioned per-repo
+instead of one-size-fits-all. See the dev stacks section of README.md for the
+format and the trust model.
+"""
+
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import yaml
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+MANIFEST_RELATIVE_PATH = ".ai-assist/stack.yml"
+SUPPORTED_VERSION = 1
+MANIFEST_GLOBS = ("workspace/*/*/" + MANIFEST_RELATIVE_PATH,)
+
+
+class StackService(BaseModel):
+    """A compose sidecar the repo's tests need."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    image: str
+    env: dict[str, str] = Field(default_factory=dict)
+    health: str | None = None
+    seed: str | None = None
+
+
+class StackPython(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    requirements: list[str] = Field(default_factory=list)
+    extra_path: list[str] = Field(default_factory=list)
+
+
+class StackEgressDestination(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    host: str
+    profile: str = "full_dlp"
+
+
+class StackManifest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    version: int
+    packages: list[str] = Field(default_factory=list)
+    python: StackPython = Field(default_factory=StackPython)
+    services: dict[str, StackService] = Field(default_factory=dict)
+    env: dict[str, str] = Field(default_factory=dict)
+    egress: list[StackEgressDestination] = Field(default_factory=list)
+    check: list[str] = Field(default_factory=list)
+
+    @field_validator("version")
+    @classmethod
+    def _supported_version(cls, value: int) -> int:
+        if value != SUPPORTED_VERSION:
+            raise ValueError(f"unsupported manifest version {value}: expected {SUPPORTED_VERSION}")
+        return value
+
+    @field_validator("services")
+    @classmethod
+    def _service_name(cls, services: dict[str, StackService]) -> dict[str, StackService]:
+        for name in services:
+            if not name.replace("-", "").isalnum() or not name.islower() or name.startswith("-") or len(name) > 39:
+                raise ValueError(f"invalid service name {name!r}: use lowercase letters, digits and single dashes")
+        return services
+
+
+@dataclass
+class LoadedStack:
+    """One manifest, with the clone it came from."""
+
+    repo: str
+    repo_path: Path
+    manifest: StackManifest
+
+
+@dataclass
+class RenderedStack:
+    """The parts of a set of manifests that render into the sandbox compose.
+
+    ``services`` join the sandbox network like the MCP sidecars (and get the
+    same egress guarding when the instance has the egress-proxy feature);
+    ``seed_services`` attach to their service's network namespace to seed it
+    after it becomes healthy; ``env`` is exported to the ai-assist container;
+    ``state`` is the machine-readable record written to
+    ``sandbox/.ai-assist/stack.json``.
+    """
+
+    services: dict = field(default_factory=dict)
+    seed_services: dict = field(default_factory=dict)
+    env: dict = field(default_factory=dict)
+    state: dict = field(default_factory=dict)
+
+
+def parse_manifest(path: Path) -> StackManifest:
+    """Parse one manifest file, failing loudly with its path."""
+    try:
+        data = yaml.safe_load(path.read_text())
+    except yaml.YAMLError as exc:
+        raise SystemExit(f"Sandbox cannot start: invalid stack manifest {path}: {exc}") from exc
+    if not isinstance(data, dict):
+        raise SystemExit(f"Sandbox cannot start: invalid stack manifest {path}: expected a mapping")
+    try:
+        return StackManifest.model_validate(data)
+    except Exception as exc:
+        raise SystemExit(f"Sandbox cannot start: invalid stack manifest {path}: {exc}") from exc
+
+
+def load_stacks(workspace: Path) -> list[LoadedStack]:
+    """Return every stack manifest of the clones under the sandbox workspace.
+
+    Clones live at ``workspace/workspace/<org>/<repo>`` (the agent's HOME is
+    /workspace); manifests elsewhere are ignored so an arbitrary file dropped
+    in the workspace cannot inject a stack.
+    """
+    stacks: list[LoadedStack] = []
+    for pattern in MANIFEST_GLOBS:
+        for path in sorted(workspace.glob(pattern)):
+            repo = path.parent.parent
+            stacks.append(LoadedStack(repo=repo.name, repo_path=repo, manifest=parse_manifest(path)))
+    return stacks

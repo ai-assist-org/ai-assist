@@ -34,6 +34,7 @@ pointers, not prose.
 | Knowledge graph | `ai_assist/knowledge_graph.py`, `kg_*.py`, `embedding.py` |
 | Event inbox | `ai_assist/event_inbox.py`, `ai_assist/events_tools.py` |
 | Actions / triggers | `ai_assist/action_*.py`, `event_source*.py` |
+| Dev stacks | `ai_assist/stack_manifest.py`, `ai_assist/sandbox_stack.py` |
 | Sandbox | `ai_assist/sandbox.py`, `sandbox/` |
 | Skills, plugins | `ai_assist/skills_*.py`, `plugins_*.py` |
 | Services | `ai_assist/service.py` |

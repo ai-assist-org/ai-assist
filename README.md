@@ -774,6 +774,69 @@ servers:
 
 The instances root directory is configurable via `AI_ASSIST_INSTANCES_DIR` (default: `~/.ai-assist-instances`).
 
+#### Dev Stacks (per-repo services and environment)
+
+A repository can declare the development stack its tests need in
+`.ai-assist/stack.yml`; the sandbox picks it up from the clones under the
+instance workspace (`workspace/workspace/<org>/<repo>`) on every start, so an
+agent that clones the repo gets its services without a new sandbox. Instance
+creation records its parameters in `init.json`; starting an instance
+re-renders `compose.yaml` from them plus the workspace manifests, so editing
+or deleting a manifest takes effect on the next start. Instances created
+before this feature have no `init.json` and must be recreated before a stack
+manifest can be applied.
+
+```yaml
+version: 1
+
+python:
+  extra_path: [/workspace/workspace/dci-control-server]  # importable sibling
+
+services:
+  postgres:
+    image: registry.access.redhat.com/rhel9/postgresql-16:latest
+    env: {POSTGRES_DB: dci}
+    health: pg_isready -U postgres
+    seed: pg_restore -h postgres -U postgres -d dci /stack/tests/data/restore.dump
+
+env:
+  SQLALCHEMY_DATABASE_URI: postgresql://postgres@postgres/dci
+
+check:
+  - pg_isready -h postgres
+  - pytest tests/shell_commands/test_resolver.py -q
+```
+
+- `services` are compose sidecars next to the sandbox's own: same network,
+  same egress guarding when the instance has the egress-proxy feature, and
+  health-gated startup. `health` is the command the container must satisfy
+  before the sandbox reports the service ready.
+- `seed` runs once the service is healthy, in a one-shot container of the
+  same image sharing the service's network namespace (reach it as
+  `localhost`), with the repo mounted read-only at `/stack`. It reruns on
+  every start, so it must be idempotent.
+- `env` is exported to the ai-assist container (and to every command it
+  runs). Keys reserved for the sandbox runtime — credentials, proxies,
+  `PATH`/`HOME`/`TZ` — are refused.
+- `python.extra_path` entries become `PYTHONPATH`.
+- `check` is the machine-readable contract that the stack works: gate AWL
+  tasks on them instead of probing by trial and error.
+
+The applied state lives in `sandbox/.ai-assist/stack.json`: per-service
+`status` (`ready`/`unavailable`) with a `reason`, the seed result, and each
+manifest's check commands. A service that cannot start is recorded there and
+warned about instead of blocking the agent, so it can state the limitation.
+With the instance installed as a systemd service, a service with a `health`
+command blocks startup until it is healthy (the unit waits for it); a service
+without one is never waited for.
+
+Trust model: manifests come from the repositories the agent works on, which
+are not trusted to open egress holes or to change the sandbox image.
+`egress` entries (destination requests) and `packages` /
+`python.requirements` (image build requests) are parsed but refused loudly
+until their provisioning slices exist. A manifest that cannot be provisioned
+fails the start with `Sandbox cannot start:` and a named reason.
+
 #### MCP Prompts in Tasks
 
 Execute MCP prompts directly from periodic tasks for consistent, automated workflows:
