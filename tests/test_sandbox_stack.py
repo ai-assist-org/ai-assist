@@ -92,6 +92,23 @@ class TestParseManifest:
 
 
 class TestLoadStacks:
+    def test_reference_example_manifest_stays_valid(self, tmp_path: Path) -> None:
+        """The shipped pilot manifest must keep parsing and rendering."""
+        example = Path(__file__).resolve().parents[1] / "examples/python-dciclient-stack.yml"
+        manifest = parse_manifest(example)
+        repo = tmp_path / "sandbox/workspace/distributedci/python-dciclient"
+        rendered = render_stack(tmp_path, [LoadedStack(repo="python-dciclient", repo_path=repo, manifest=manifest)])
+        assert "gevent" in rendered.requirements
+        assert "postgresql" in rendered.packages
+        assert rendered.env["SQLALCHEMY_DATABASE_URI_PSYCOPG3"].startswith("postgresql+psycopg://")
+        assert rendered.state["manifests"][0]["checks"] == ["pytest tests/shell_commands/test_resolver.py -q"]
+        compose = _build_compose({"egress-proxy"}, egress_hosts=["model.example.org:full_dlp"], stack=rendered)
+        postgres = compose["services"]["postgres"]
+        assert postgres["user"] == "26:26"
+        assert "SETUID" in postgres["cap_add"]
+        assert "cap_drop" not in postgres
+        assert "no-new-privileges:true" not in postgres.get("security_opt", [])
+
     def test_finds_manifests_of_workspace_clones_only(self, tmp_path: Path) -> None:
         # load_stacks receives the host path of the container /workspace: a
         # clone lives at workspace/<org>/<repo>, never one level deeper.

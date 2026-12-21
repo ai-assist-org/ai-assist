@@ -860,6 +860,16 @@ check:
 - `check` is the machine-readable contract that the stack works: gate AWL
   tasks on them instead of probing by trial and error.
 
+A deployment-tested reference manifest lives at
+[examples/python-dciclient-stack.yml](examples/python-dciclient-stack.yml):
+it runs python-dciclient's integration suite (32/33 in ~28s on the pilot
+sandbox) against a stack-provisioned PostgreSQL 16, with dci-control-server
+imported in-process via `extra_path`. Its header records the live-run notes —
+the required gevent dependency, the environment variable
+dci-control-server reads, and the one test that needs an operator-approved
+egress destination (`dci-files.s3.amazonaws.com`), the natural acceptance
+test for that flow.
+
 The applied state lives in `sandbox/.ai-assist/stack.json`: per-service
 `status` (`ready`/`unavailable`) with a `reason`, the seed result, the applied
 image layer, the egress approvals and refusals, and each manifest's check
