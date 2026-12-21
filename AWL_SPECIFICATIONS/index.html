@@ -2125,6 +2125,29 @@ Task completion (`internal__finish_task`), model-tier and effort resolution, the
 auto-authorization rules for backticked commands, and audit attribution are
 described in [ARCHITECTURE § AWL](ARCHITECTURE.md#awl).
 
+## Event loops
+
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>@start
+<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>@loop events("ci") as event
+<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>    @task handle_event
+<a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a>        Goal: Summarize the following event as data. ${event}
+<a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a>    @end
+<a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a>@end
+<a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a>@end
+</code></pre></div>
+
+Each iteration claims one event. Successful iterations acknowledge it,
+including successful `@continue` and `@break`. Failed task outcomes trigger
+retry. Interrupted claims become eligible for recovery when their lease expires.
+The loop waits without model calls. Append `limit=100 max_time=3600` to the
+loop header to bound iterations and waiting time in seconds. The current
+handler can finish. Event loops do not support `collect`.
+
+Publish `{"type":"control","action":"exit"}` on the same channel for priority
+shutdown between iterations. The workflow returns `event_exit` after the loop
+exits and acknowledges the control event. The supervisor decides whether
+to restart. Unknown control actions are acknowledged and ignored.
+
 
 </p>
 

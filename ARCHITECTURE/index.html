@@ -1172,6 +1172,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Code map">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#event-inbox" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Event inbox
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
     </ul>
@@ -1375,6 +1392,23 @@
       </span>
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="Code map">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#event-inbox" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Event inbox
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -1873,6 +1907,13 @@ per call. See <code>SECURITY.md</code> §6 for the record format, rotation and
 <a id="__codelineno-2-34" name="__codelineno-2-34" href="#__codelineno-2-34"></a>presentation/                  # LaTeX/Beamer slides (make -C presentation)
 <a id="__codelineno-2-35" name="__codelineno-2-35" href="#__codelineno-2-35"></a>emacs/                         # AWL major mode for Emacs
 </code></pre></div>
+<h3 id="event-inbox">Event inbox<a class="headerlink" href="#event-inbox" title="Permanent link">&para;</a></h3>
+<p>The instance stores channels under <code>events/</code>. Publishers sync a temporary
+file and rename it into <code>inbox/</code>. A rename into <code>processing/</code> assigns a
+unique claim receipt. Consumers rescan on watchdog signals and periodically
+recover expired claims. Acknowledgement moves claims to <code>done/</code> and exhausted
+ordinary events go to <code>dead/</code>. This provides at-least-once delivery independently
+of workflow checkpointing and named task triggers.</p>
 
 
 
