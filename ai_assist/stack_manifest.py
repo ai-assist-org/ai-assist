@@ -6,6 +6,7 @@ instead of one-size-fits-all. See the dev stacks section of README.md for the
 format and the trust model.
 """
 
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -15,6 +16,11 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 MANIFEST_RELATIVE_PATH = ".ai-assist/stack.yml"
 SUPPORTED_VERSION = 1
 MANIFEST_GLOBS = ("workspace/*/*/" + MANIFEST_RELATIVE_PATH,)
+EGRESS_HOST_PATTERN = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}")
+PACKAGE_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]*")
+REQUIREMENT_PATTERN = re.compile(
+    r"[A-Za-z0-9][A-Za-z0-9._-]*(?:\[[A-Za-z0-9,._-]+\])?(?:[<>=!~][=.]?[A-Za-z0-9.*!+_,-]+)*"
+)
 
 
 class StackService(BaseModel):
@@ -33,6 +39,14 @@ class StackPython(BaseModel):
 
     requirements: list[str] = Field(default_factory=list)
     extra_path: list[str] = Field(default_factory=list)
+
+    @field_validator("requirements")
+    @classmethod
+    def _requirements(cls, values: list[str]) -> list[str]:
+        for req in values:
+            if not REQUIREMENT_PATTERN.fullmatch(req):
+                raise ValueError(f"invalid requirement {req!r}: use name, extras and version specifiers only")
+        return values
 
 
 class StackEgressDestination(BaseModel):
@@ -60,6 +74,22 @@ class StackManifest(BaseModel):
             raise ValueError(f"unsupported manifest version {value}: expected {SUPPORTED_VERSION}")
         return value
 
+    @field_validator("packages")
+    @classmethod
+    def _package_names(cls, values: list[str]) -> list[str]:
+        for name in values:
+            if not PACKAGE_PATTERN.fullmatch(name):
+                raise ValueError(f"invalid package name {name!r}: use a plain dnf package name")
+        return values
+
+    @field_validator("egress")
+    @classmethod
+    def _egress_hosts(cls, values: list[StackEgressDestination]) -> list[StackEgressDestination]:
+        for dest in values:
+            if not EGRESS_HOST_PATTERN.fullmatch(dest.host):
+                raise ValueError(f"invalid egress host {dest.host!r}: use an exact hostname")
+        return values
+
     @field_validator("services")
     @classmethod
     def _service_name(cls, services: dict[str, StackService]) -> dict[str, StackService]:
@@ -86,13 +116,18 @@ class RenderedStack:
     same egress guarding when the instance has the egress-proxy feature);
     ``seed_services`` attach to their service's network namespace to seed it
     after it becomes healthy; ``env`` is exported to the ai-assist container;
-    ``state`` is the machine-readable record written to
-    ``sandbox/.ai-assist/stack.json``.
+    ``packages`` and ``requirements`` request an image layer built at start
+    time; ``egress_requests`` maps each requested destination host to its
+    profile (``None`` when manifests disagree); ``state`` is the
+    machine-readable record written to ``sandbox/.ai-assist/stack.json``.
     """
 
     services: dict = field(default_factory=dict)
     seed_services: dict = field(default_factory=dict)
     env: dict = field(default_factory=dict)
+    packages: list = field(default_factory=list)
+    requirements: list = field(default_factory=list)
+    egress_requests: dict = field(default_factory=dict)
     state: dict = field(default_factory=dict)
 
 

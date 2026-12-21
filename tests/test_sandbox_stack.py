@@ -4,10 +4,11 @@ import json
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import pytest
 import yaml
 
 from ai_assist.sandbox import DEFAULT_IMAGE, _build_compose, _sandbox_service_content, apply_stacks
-from ai_assist.sandbox_stack import record_stack_status, render_stack
+from ai_assist.sandbox_stack import record_stack_status, render_stack, stack_image_hash
 from ai_assist.stack_manifest import LoadedStack, StackManifest, parse_manifest
 
 POSTGRES_IMAGE = "registry.access.redhat.com/rhel9/postgresql-16:latest"
@@ -141,21 +142,54 @@ class TestRenderStack:
         else:
             raise AssertionError("expected SystemExit")
 
-    def test_egress_requests_are_refused(self, tmp_path: Path) -> None:
-        stack = _loaded(tmp_path, egress=[{"host": "pypi.org"}])
+    def test_egress_requests_are_collected_for_approval(self, tmp_path: Path) -> None:
+        stack = _loaded(tmp_path, egress=[{"host": "pypi.org", "profile": "full_dlp"}])
+        rendered = render_stack(tmp_path, [stack])
+        assert rendered.egress_requests == {"pypi.org": "full_dlp"}
+
+    def test_conflicting_egress_profiles_are_marked(self, tmp_path: Path) -> None:
+        first = _loaded(tmp_path, egress=[{"host": "pypi.org", "profile": "full_dlp"}])
+        second = _loaded(tmp_path, repo="fedora-ci/other", egress=[{"host": "pypi.org", "profile": "secrets_only"}])
+        rendered = render_stack(tmp_path, [first, second])
+        assert rendered.egress_requests == {"pypi.org": None}
+
+    def test_packages_and_requirements_are_collected(self, tmp_path: Path) -> None:
+        stack = _loaded(
+            tmp_path,
+            packages=["postgresql-server"],
+            python={"requirements": ["psycopg[binary]>=3.1"]},
+        )
+        rendered = render_stack(tmp_path, [stack])
+        assert rendered.packages == ["postgresql-server"]
+        assert rendered.requirements == ["psycopg[binary]>=3.1"]
+
+    def test_invalid_package_name_fails_loudly(self, tmp_path: Path) -> None:
+        path = tmp_path / "stack.yml"
+        path.write_text("version: 1\npackages: [a; rm -rf /]\n")
         try:
-            render_stack(tmp_path, [stack])
+            parse_manifest(path)
         except SystemExit as exc:
-            assert "pypi.org" in str(exc) and "operator approval" in str(exc)
+            assert "package" in str(exc)
         else:
             raise AssertionError("expected SystemExit")
 
-    def test_packages_and_requirements_are_refused(self, tmp_path: Path) -> None:
-        stack = _loaded(tmp_path, packages=["postgresql-server"])
+    def test_invalid_requirement_fails_loudly(self, tmp_path: Path) -> None:
+        path = tmp_path / "stack.yml"
+        path.write_text("version: 1\npython:\n  requirements: ['@file://etc/passwd']\n")
         try:
-            render_stack(tmp_path, [stack])
+            parse_manifest(path)
         except SystemExit as exc:
-            assert "not supported yet" in str(exc)
+            assert "requirement" in str(exc)
+        else:
+            raise AssertionError("expected SystemExit")
+
+    def test_invalid_egress_host_fails_loudly(self, tmp_path: Path) -> None:
+        path = tmp_path / "stack.yml"
+        path.write_text("version: 1\negress: [{host: '*.example.org'}]\n")
+        try:
+            parse_manifest(path)
+        except SystemExit as exc:
+            assert "egress host" in str(exc)
         else:
             raise AssertionError("expected SystemExit")
 
@@ -440,3 +474,287 @@ class TestServiceUnitWithStack:
         # Seeds start only after their service's readiness wait.
         seed_start = next(i for i, line in enumerate(lines) if "up -d postgres-seed" in line)
         assert next(i for i, line in enumerate(lines) if "io.podman.compose.service=postgres)" in line) < seed_start
+
+    def test_unit_allows_time_for_the_stack_image_build(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("AI_ASSIST_INSTANCES_DIR", str(tmp_path))
+        instance = tmp_path / "svc"
+        instance.mkdir()
+        (instance / "compose.yaml").write_text(yaml.dump({"services": {"ai-assist": {}}}))
+        assert "TimeoutStartSec" in _sandbox_service_content("svc", instance)
+
+
+class _PodmanRecorder:
+    """Fake subprocess.run for the podman calls of the stack image build."""
+
+    def __init__(self, *, cached: str = "", base_id: str = "sha256:base\n", build_result=None):
+        self.cached = cached
+        self.base_id = base_id
+        self.build_result = build_result or MagicMock(returncode=0, stderr="")
+        self.calls: list[list[str]] = []
+        self.builds: list[str] = []
+
+    def __call__(self, args, **kwargs):
+        self.calls.append(args)
+        if args[1] == "inspect":
+            return MagicMock(returncode=0, stdout=self.base_id)
+        if args[1] == "images":
+            return MagicMock(returncode=0, stdout=self.cached)
+        if args[1] == "build":
+            self.builds.append(kwargs.get("input", ""))
+            return self.build_result
+        return MagicMock(returncode=0)
+
+
+class TestStackImage:
+    PACKAGES = ["postgresql-server"]
+    REQUIREMENTS = ["psycopg[binary]>=3.1"]
+
+    def _instance(self, tmp_path: Path) -> Path:
+        instance = tmp_path / "inst"
+        instance.mkdir()
+        compose = _build_compose(set())
+        (instance / "compose.yaml").write_text(yaml.dump(compose, default_flow_style=False, sort_keys=False))
+        (instance / "init.json").write_text(
+            json.dumps(
+                {
+                    "features": [],
+                    "image": DEFAULT_IMAGE,
+                    "timezone": None,
+                    "egress_hosts": None,
+                    "egress_subnet": None,
+                    "egress_upstream_subnet": None,
+                }
+            )
+        )
+        return instance
+
+    def _add_manifest(self, instance: Path) -> None:
+        manifest_dir = instance / "sandbox/workspace/workspace/fedora-ci/python-dciclient/.ai-assist"
+        manifest_dir.mkdir(parents=True)
+        (manifest_dir / "stack.yml").write_text(
+            "version: 1\n" "packages: [postgresql-server]\n" "python:\n  requirements: ['psycopg[binary]>=3.1']\n"
+        )
+
+    def _tag(self) -> str:
+        digest = stack_image_hash("sha256:base", self.PACKAGES, self.REQUIREMENTS)
+        return f"ai-assist-stack:{digest[:16]}"
+
+    def test_hash_is_content_addressed(self) -> None:
+        first = stack_image_hash("sha256:base", ["a"], ["b"])
+        assert first == stack_image_hash("sha256:base", ["a"], ["b"])
+        assert first != stack_image_hash("sha256:base2", ["a"], ["b"])
+        assert first != stack_image_hash("sha256:base", ["a", "c"], ["b"])
+        assert first != stack_image_hash("sha256:base", ["a"], ["b", "d"])
+
+    def test_packages_and_requirements_build_an_image_layer(self, tmp_path: Path) -> None:
+        instance = self._instance(tmp_path)
+        self._add_manifest(instance)
+        podman = _PodmanRecorder()
+        with patch("ai_assist.sandbox_stack.subprocess.run", side_effect=podman):
+            apply_stacks(instance)
+        tag = self._tag()
+        services = yaml.safe_load((instance / "compose.yaml").read_text())["services"]
+        assert services["ai-assist"]["image"] == tag
+        containerfile = podman.builds[0]
+        assert f"FROM {DEFAULT_IMAGE}" in containerfile
+        assert "dnf install -y postgresql-server" in containerfile
+        assert "psycopg[binary]>=3.1" in containerfile
+        state = json.loads((instance / "sandbox/.ai-assist/stack.json").read_text())
+        assert state["image"]["status"] == "ready"
+        assert state["image"]["tag"] == tag
+        assert state["image"]["packages"] == self.PACKAGES
+        assert state["image"]["requirements"] == self.REQUIREMENTS
+
+    def test_cached_image_is_reused_without_a_build(self, tmp_path: Path) -> None:
+        instance = self._instance(tmp_path)
+        self._add_manifest(instance)
+        podman = _PodmanRecorder(cached="img\n")
+        with patch("ai_assist.sandbox_stack.subprocess.run", side_effect=podman):
+            apply_stacks(instance)
+        services = yaml.safe_load((instance / "compose.yaml").read_text())["services"]
+        assert services["ai-assist"]["image"] == self._tag()
+        assert podman.builds == []
+        state = json.loads((instance / "sandbox/.ai-assist/stack.json").read_text())
+        assert state["image"]["status"] == "ready"
+
+    def test_build_failure_degrades_to_the_base_image(self, tmp_path: Path, capsys) -> None:
+        instance = self._instance(tmp_path)
+        self._add_manifest(instance)
+        podman = _PodmanRecorder(build_result=MagicMock(returncode=1, stderr="dnf error\nboom\n"))
+        with patch("ai_assist.sandbox_stack.subprocess.run", side_effect=podman):
+            apply_stacks(instance)
+        services = yaml.safe_load((instance / "compose.yaml").read_text())["services"]
+        assert services["ai-assist"]["image"] == DEFAULT_IMAGE
+        state = json.loads((instance / "sandbox/.ai-assist/stack.json").read_text())
+        assert state["image"]["status"] == "failed"
+        assert "boom" in state["image"]["reason"]
+        assert "stack image" in capsys.readouterr().err
+
+
+class TestEgressApproval:
+    def _instance(
+        self,
+        tmp_path: Path,
+        destinations: dict | None = None,
+        stack_destinations: dict | None = None,
+        with_proxy: bool = True,
+    ) -> Path:
+        instance = tmp_path / "inst"
+        instance.mkdir()
+        features = {"egress-proxy"} if with_proxy else set()
+        egress_hosts = ["model.example.org:full_dlp"] if with_proxy else None
+        compose = _build_compose(features, egress_hosts=egress_hosts)
+        (instance / "compose.yaml").write_text(yaml.dump(compose, default_flow_style=False, sort_keys=False))
+        (instance / "init.json").write_text(
+            json.dumps(
+                {
+                    "features": sorted(features),
+                    "image": DEFAULT_IMAGE,
+                    "timezone": None,
+                    "egress_hosts": egress_hosts,
+                    "egress_subnet": None,
+                    "egress_upstream_subnet": None,
+                }
+            )
+        )
+        if with_proxy:
+            policy_dir = instance / "egress/policy"
+            policy_dir.mkdir(parents=True)
+            (policy_dir / "policy.json").write_text(
+                json.dumps(
+                    {
+                        "destinations": (
+                            destinations
+                            if destinations is not None
+                            else {"model.example.org": {"addresses": ["8.8.8.8"], "profile": "full_dlp"}}
+                        ),
+                        "stack_destinations": stack_destinations if stack_destinations is not None else {},
+                    }
+                )
+            )
+        return instance
+
+    def _add_manifest(self, instance: Path, host: str, profile: str) -> Path:
+        manifest_dir = instance / "sandbox/workspace/workspace/fedora-ci/python-dciclient/.ai-assist"
+        manifest_dir.mkdir(parents=True)
+        manifest = manifest_dir / "stack.yml"
+        manifest.write_text(f"version: 1\negress:\n  - host: {host}\n    profile: {profile}\n")
+        return manifest
+
+    def _state(self, instance: Path) -> dict:
+        return json.loads((instance / "sandbox/.ai-assist/stack.json").read_text())
+
+    def _policy(self, instance: Path) -> dict:
+        return json.loads((instance / "egress/policy/policy.json").read_text())
+
+    def test_approved_request_flows_through_relay_config(self, tmp_path: Path) -> None:
+        instance = self._instance(tmp_path, stack_destinations={"pypi.org": "full_dlp"})
+        self._add_manifest(instance, "pypi.org", "full_dlp")
+        with (
+            patch(
+                "ai_assist.sandbox._relay_config",
+                return_value={"pypi.org": {"addresses": ["1.2.3.4"], "profile": "full_dlp"}},
+            ) as relay,
+        ):
+            apply_stacks(instance)
+        relay.assert_called_once_with(["pypi.org:full_dlp"])
+        assert self._policy(instance)["destinations"]["pypi.org"] == {
+            "addresses": ["1.2.3.4"],
+            "profile": "full_dlp",
+            "stack": True,
+        }
+        assert self._state(instance)["egress"]["approved"] == [
+            {"host": "pypi.org", "profile": "full_dlp", "status": "ready", "reason": None}
+        ]
+
+    def test_unapproved_request_never_touches_the_policy(self, tmp_path: Path, capsys) -> None:
+        instance = self._instance(tmp_path, stack_destinations={})
+        self._add_manifest(instance, "pypi.org", "full_dlp")
+        before = (instance / "egress/policy/policy.json").read_text()
+        apply_stacks(instance)
+        assert (instance / "egress/policy/policy.json").read_text() == before
+        refused = self._state(instance)["egress"]["refused"]
+        assert refused[0]["host"] == "pypi.org"
+        assert "allowlist" in refused[0]["reason"]
+        assert "refused" in capsys.readouterr().err
+
+    def test_profile_mismatch_is_refused(self, tmp_path: Path) -> None:
+        instance = self._instance(tmp_path, stack_destinations={"pypi.org": "secrets_only"})
+        self._add_manifest(instance, "pypi.org", "full_dlp")
+        apply_stacks(instance)
+        refused = self._state(instance)["egress"]["refused"]
+        assert refused[0]["host"] == "pypi.org"
+        assert "allowlist" in refused[0]["reason"]
+
+    def test_conflicting_profiles_are_refused(self, tmp_path: Path) -> None:
+        instance = self._instance(tmp_path, stack_destinations={"pypi.org": "full_dlp"})
+        self._add_manifest(instance, "pypi.org", "full_dlp")
+        other = instance / "sandbox/workspace/workspace/fedora-ci/other/.ai-assist"
+        other.mkdir(parents=True)
+        (other / "stack.yml").write_text("version: 1\negress:\n  - host: pypi.org\n    profile: secrets_only\n")
+        apply_stacks(instance)
+        refused = self._state(instance)["egress"]["refused"]
+        assert refused[0]["host"] == "pypi.org"
+        assert "conflicting" in refused[0]["reason"]
+        assert "pypi.org" not in self._policy(instance)["destinations"]
+
+    def test_requests_without_egress_proxy_are_refused(self, tmp_path: Path) -> None:
+        instance = self._instance(tmp_path, with_proxy=False)
+        self._add_manifest(instance, "pypi.org", "full_dlp")
+        apply_stacks(instance)
+        refused = self._state(instance)["egress"]["refused"]
+        assert refused[0]["host"] == "pypi.org"
+        assert "no egress proxy" in refused[0]["reason"]
+
+    def test_unresolvable_approved_request_degrades(self, tmp_path: Path, capsys) -> None:
+        instance = self._instance(tmp_path, stack_destinations={"pypi.org": "full_dlp"})
+        self._add_manifest(instance, "pypi.org", "full_dlp")
+        with patch("ai_assist.sandbox._relay_config", side_effect=OSError("name resolution failed")):
+            apply_stacks(instance)
+        approved = self._state(instance)["egress"]["approved"]
+        assert approved[0]["status"] == "unavailable"
+        assert "name resolution failed" in approved[0]["reason"]
+        assert "pypi.org" not in self._policy(instance)["destinations"]
+        assert "unavailable" in capsys.readouterr().err
+
+    def test_deleted_manifest_removes_its_approved_destinations(self, tmp_path: Path) -> None:
+        instance = self._instance(tmp_path, stack_destinations={"pypi.org": "full_dlp"})
+        manifest = self._add_manifest(instance, "pypi.org", "full_dlp")
+        with patch(
+            "ai_assist.sandbox._relay_config",
+            return_value={"pypi.org": {"addresses": ["1.2.3.4"], "profile": "full_dlp"}},
+        ):
+            apply_stacks(instance)
+        manifest.unlink()
+        apply_stacks(instance)
+        assert "pypi.org" not in self._policy(instance)["destinations"]
+        assert not (instance / "sandbox/.ai-assist/stack.json").exists()
+
+    def test_operator_destinations_are_never_removed(self, tmp_path: Path) -> None:
+        instance = self._instance(
+            tmp_path,
+            destinations={
+                "model.example.org": {"addresses": ["8.8.8.8"], "profile": "full_dlp"},
+                "pypi.org": {"addresses": ["1.2.3.4"], "profile": "full_dlp"},
+            },
+            stack_destinations={"pypi.org": "full_dlp"},
+        )
+        manifest = self._add_manifest(instance, "pypi.org", "full_dlp")
+        apply_stacks(instance)
+        manifest.unlink()
+        apply_stacks(instance)
+        # pypi.org was pinned by the operator at init: it stays.
+        assert self._policy(instance)["destinations"]["pypi.org"]["addresses"] == ["1.2.3.4"]
+
+
+class TestStackDestinationsValidation:
+    def test_allowlist_entries_are_validated(self) -> None:
+        from ai_assist.sandbox import _validate_stack_destinations
+
+        _validate_stack_destinations({"pypi.org": "full_dlp"})
+        with pytest.raises(ValueError, match="hostname"):
+            _validate_stack_destinations({"*.example.org": "full_dlp"})
+        with pytest.raises(ValueError, match="profile"):
+            _validate_stack_destinations({"pypi.org": "nope"})
+        with pytest.raises(ValueError, match="mapping"):
+            _validate_stack_destinations(["pypi.org"])

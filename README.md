@@ -789,7 +789,10 @@ manifest can be applied.
 ```yaml
 version: 1
 
+packages: [postgresql-server]           # dnf, baked into an image layer
+
 python:
+  requirements: [psycopg[binary]>=3.1]  # pip, baked into the same layer
   extra_path: [/workspace/workspace/dci-control-server]  # importable sibling
 
 services:
@@ -801,6 +804,10 @@ services:
 
 env:
   SQLALCHEMY_DATABASE_URI: postgresql://postgres@postgres/dci
+
+egress:                                 # requests — need operator approval
+  - host: api.distributed-ci.io
+    profile: full_dlp
 
 check:
   - pg_isready -h postgres
@@ -818,24 +825,47 @@ check:
 - `env` is exported to the ai-assist container (and to every command it
   runs). Keys reserved for the sandbox runtime — credentials, proxies,
   `PATH`/`HOME`/`TZ` — are refused.
+- `packages` and `python.requirements` are installed at **build time**: on
+  every start the sandbox builds an image layer on top of the instance image
+  (`dnf install` + `pip install`) and runs the agent container from it. The
+  layer is cached by manifest hash + base image id, so the first start of a
+  stack is slower and every later start — including on another instance with
+  the same stack — reuses it without rebuilding. Building happens on the
+  host, so no PyPI or distro egress is opened inside the sandbox. A build
+  failure degrades to the base image: the reason is recorded in `stack.json`
+  and warned about instead of blocking the agent.
 - `python.extra_path` entries become `PYTHONPATH`.
+- `egress` entries are destination *requests* (`host` + `profile`): they take
+  effect only when the operator pre-approves the exact host and profile in
+  the `stack_destinations` mapping of the egress policy (the file passed to
+  `--egress-policy`, or `ai_assist/sandbox_templates/egress_rules.json` by
+  default). Approved destinations are pinned into the instance's
+  `egress/policy/policy.json` like any other and stay current through the
+  start-time refresh; a request that no longer has a matching manifest — or
+  approval — is removed again on the next start. The operator's own
+  destinations are never touched. Refused requests never block the start:
+  they are recorded in `stack.json` and warned about, so the manifest alone
+  can never open an egress hole.
 - `check` is the machine-readable contract that the stack works: gate AWL
   tasks on them instead of probing by trial and error.
 
 The applied state lives in `sandbox/.ai-assist/stack.json`: per-service
-`status` (`ready`/`unavailable`) with a `reason`, the seed result, and each
-manifest's check commands. A service that cannot start is recorded there and
-warned about instead of blocking the agent, so it can state the limitation.
-With the instance installed as a systemd service, a service with a `health`
-command blocks startup until it is healthy (the unit waits for it); a service
-without one is never waited for.
+`status` (`ready`/`unavailable`) with a `reason`, the seed result, the applied
+image layer, the egress approvals and refusals, and each manifest's check
+commands. A service that cannot start is recorded there and warned about
+instead of blocking the agent, so it can state the limitation. With the
+instance installed as a systemd service, a service with a `health` command
+blocks startup until it is healthy (the unit waits for it); a service without
+one is never waited for, and the unit allows 15 minutes of start time so a
+first-time image build is not cut short.
 
 Trust model: manifests come from the repositories the agent works on, which
-are not trusted to open egress holes or to change the sandbox image.
-`egress` entries (destination requests) and `packages` /
-`python.requirements` (image build requests) are parsed but refused loudly
-until their provisioning slices exist. A manifest that cannot be provisioned
-fails the start with `Sandbox cannot start:` and a named reason.
+are not trusted to open egress holes or to pick arbitrary image content.
+Egress requests flow only through the operator-curated `stack_destinations`
+allowlist; `packages` and `python.requirements` are restricted to plain
+package names and requirement specifiers. A manifest that cannot be parsed
+fails the start with `Sandbox cannot start:` and a named reason; provisioning
+failures (image build, DNS) degrade with a recorded reason instead.
 
 #### MCP Prompts in Tasks
 

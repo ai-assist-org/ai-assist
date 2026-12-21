@@ -4,7 +4,6 @@ import ipaddress
 import json
 import logging
 import os
-import re
 import shutil
 import socket
 import subprocess
@@ -381,11 +380,26 @@ def _parse_features(feature_str: str | None) -> set[str]:
     return features
 
 
+def _validate_stack_destinations(stack_destinations: dict) -> None:
+    """Validate the operator-curated egress allowlist for stack manifests."""
+    from .stack_manifest import EGRESS_HOST_PATTERN
+
+    if not isinstance(stack_destinations, dict):
+        raise ValueError("stack_destinations must be a mapping of host to profile")
+    for host, profile in stack_destinations.items():
+        if not EGRESS_HOST_PATTERN.fullmatch(host):
+            raise ValueError(f"Invalid stack destination hostname: {host!r}")
+        if profile not in PROFILES:
+            raise ValueError(f"Invalid stack destination profile: {host}:{profile}")
+
+
 def _relay_config(hosts: list[str]) -> dict:
+    from .stack_manifest import EGRESS_HOST_PATTERN
+
     policy = {}
     for spec in hosts:
         host, _, profile = spec.partition(":")
-        if not re.fullmatch(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}", host):
+        if not EGRESS_HOST_PATTERN.fullmatch(host):
             raise ValueError(f"Invalid egress hostname: {host!r}")
         profile = profile or (
             "secrets_only"
@@ -446,6 +460,7 @@ def sandbox_init(
     dci_github_tools = rules.get("dci_github_tools", True)
     if not isinstance(dci_github_tools, bool):
         raise ValueError("dci_github_tools must be a boolean")
+    _validate_stack_destinations(rules.get("stack_destinations", {}))
     if "dci" in features and not dci_github_tools:
         # The DCI server registers its GitHub tools only when this token is set.
         compose["services"]["dci-mcp-server"]["environment"]["GITHUB_TOKEN"] = ""
@@ -779,6 +794,8 @@ def _sandbox_service_content(name: str, instance: Path) -> str:
         f"ExecStop={compose_cmd} down",
         "Restart=on-failure",
         "RestartSec=10s",
+        # The stack apply may build an image layer (dnf/pip) before starting.
+        "TimeoutStartSec=900",
         "",
         "[Install]",
         "WantedBy=default.target",

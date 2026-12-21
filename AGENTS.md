@@ -97,6 +97,9 @@ The full tree is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#code-map).
   Allow direct traffic between instance containers on any port; guard external egress.
   Apply egress content rules to requests in the proxy. File-backed and inline
   requests use the same rules regardless of the client that sent them.
+  A stack manifest's egress requests take effect only through the operator-curated
+  `stack_destinations` allowlist in the egress policy; the manifest alone never
+  changes policy.json.
   Keep deployment-specific destinations, content rules and tool selection
   in the selected operator policy. The coding-agent example lives under `examples/`.
   With `github_git_only`, keep repository writes on inspected Git. Test GitHub
