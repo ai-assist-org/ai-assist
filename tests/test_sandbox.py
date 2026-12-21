@@ -1,6 +1,9 @@
 """Tests for sandbox management module"""
 
 import json
+import logging
+import socket
+import stat
 import subprocess
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -15,6 +18,7 @@ from ai_assist.sandbox import (
     SANDBOX_SUBDIRS,
     SANDBOX_TEMPLATE_FILES,
     _build_compose,
+    _check_inspection_files,
     _compose_cmd,
     _host_timezone,
     _parse_features,
@@ -26,7 +30,7 @@ from ai_assist.sandbox import (
     sandbox_run,
     sandbox_service,
 )
-from ai_assist.sandbox_egress import configure_egress_subnet, write_proxy
+from ai_assist.sandbox_egress import configure_egress_subnet, refresh_destinations, write_proxy
 
 
 @pytest.mark.asyncio
@@ -352,6 +356,80 @@ class TestBuildCompose:
         depends_on = compose["services"]["ai-assist"]["depends_on"]
         assert depends_on["dci-mcp-server"] == {"condition": "service_healthy"}
         assert depends_on["litellm"] == {"condition": "service_healthy"}
+
+
+class TestRefreshDestinations:
+    """The proxy connects to addresses pinned at init; start must re-resolve them (#364)."""
+
+    def _policy(self, tmp_path: Path, destinations: dict | None = None, mode: int = 0o600) -> Path:
+        path = tmp_path / "egress/policy/policy.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if destinations is None:
+            destinations = {"model.example.org": {"addresses": ["1.2.3.4"], "profile": "full_dlp"}}
+        path.write_text(json.dumps({"required_sources": {}, "destinations": destinations}, indent=2))
+        path.chmod(mode)
+        return path
+
+    def test_dns_success_updates_pins(self, tmp_path: Path) -> None:
+        path = self._policy(tmp_path)
+        changed = refresh_destinations(tmp_path, resolve=lambda host: ["9.9.9.9", "8.8.4.4"])
+        assert changed == ["model.example.org"]
+        data = json.loads(path.read_text())
+        assert data["destinations"]["model.example.org"]["addresses"] == ["8.8.4.4", "9.9.9.9"]
+        assert data["destinations"]["model.example.org"]["profile"] == "full_dlp"
+        assert data["required_sources"] == {}
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
+
+    def test_dns_failure_keeps_pins(self, tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+        path = self._policy(tmp_path)
+
+        def resolve(host: str) -> list[str]:
+            raise socket.gaierror(1, "Temporary failure in name resolution")
+
+        with caplog.at_level(logging.WARNING):
+            changed = refresh_destinations(tmp_path, resolve=resolve)
+        assert changed == []
+        data = json.loads(path.read_text())
+        assert data["destinations"]["model.example.org"]["addresses"] == ["1.2.3.4"]
+        assert "model.example.org" in caplog.text
+
+    def test_non_public_resolution_keeps_pins(self, tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+        path = self._policy(tmp_path)
+        with caplog.at_level(logging.WARNING):
+            changed = refresh_destinations(tmp_path, resolve=lambda host: ["10.0.0.5", "2001:db8::1"])
+        assert changed == []
+        data = json.loads(path.read_text())
+        assert data["destinations"]["model.example.org"]["addresses"] == ["1.2.3.4"]
+        assert "model.example.org" in caplog.text
+
+    def test_unchanged_addresses_leave_file_alone(self, tmp_path: Path) -> None:
+        path = self._policy(tmp_path)
+        before = path.read_text()
+        assert refresh_destinations(tmp_path, resolve=lambda host: ["1.2.3.4"]) == []
+        assert path.read_text() == before
+
+    def test_malformed_policy_fails_loudly(self, tmp_path: Path) -> None:
+        path = self._policy(tmp_path)
+        path.write_text("{not json")
+        with pytest.raises(SystemExit, match="invalid egress policy"):
+            refresh_destinations(tmp_path, resolve=lambda host: [])
+
+    def test_destinations_without_address_list_fail_loudly(self, tmp_path: Path) -> None:
+        self._policy(tmp_path, destinations={"model.example.org": {"profile": "full_dlp"}})
+        with pytest.raises(SystemExit, match="invalid destinations"):
+            refresh_destinations(tmp_path, resolve=lambda host: [])
+
+    def test_check_inspection_files_refreshes_pins(self, tmp_path: Path) -> None:
+        self._policy(tmp_path)
+        for extra in ("egress/policy/proxy.py", "egress/ca/mitmproxy-ca.pem", "egress/public.pem"):
+            path = tmp_path / extra
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("x")
+        services = {"egress-proxy": {"entrypoint": ["python", "-B", "/policy/proxy.py"]}}
+        with patch("socket.gethostbyname_ex", return_value=("model.example.org", [], ["9.9.9.9"])):
+            _check_inspection_files(tmp_path, services)
+        data = json.loads((tmp_path / "egress/policy/policy.json").read_text())
+        assert data["destinations"]["model.example.org"]["addresses"] == ["9.9.9.9"]
 
 
 class TestWebAccess:
@@ -711,6 +789,30 @@ class TestSandboxService:
         instance = self._instance(tmp_path, set())
         content = _sandbox_service_content("svc", instance)
         assert not [line for line in content.splitlines() if line.startswith("ExecStartPre=")]
+
+    def test_service_refreshes_egress_destinations_before_start(self, tmp_path):
+        """The Guard pins its connections at startup; a restart must load fresh addresses."""
+        from ai_assist.sandbox import _sandbox_service_content
+
+        with (
+            patch.dict("os.environ", {"AI_ASSIST_INSTANCES_DIR": str(tmp_path)}),
+            patch("socket.gethostbyname_ex", return_value=("model.example.org", [], ["8.8.8.8"])),
+            patch("fastembed.TextEmbedding", side_effect=lambda model, cache_dir, threads: Path(cache_dir).mkdir()),
+        ):
+            sandbox_init("svc", features={"egress-proxy"}, egress_hosts=["model.example.org"])
+        instance = tmp_path / "svc"
+        content = _sandbox_service_content("svc", instance)
+        lines = content.splitlines()
+        refresh = next(i for i, line in enumerate(lines) if "sandbox_egress" in line)
+        assert lines[refresh].startswith("ExecStartPre=")
+        assert next(i for i, line in enumerate(lines) if " up -d" in line) > refresh
+
+    def test_service_without_egress_proxy_has_no_refresh_step(self, tmp_path):
+        from ai_assist.sandbox import _sandbox_service_content
+
+        instance = self._instance(tmp_path, {"dci"})
+        content = _sandbox_service_content("svc", instance)
+        assert not any("sandbox_egress" in line for line in content.splitlines())
 
     def test_service_name(self):
         from ai_assist.sandbox import _sandbox_service_name

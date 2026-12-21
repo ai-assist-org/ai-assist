@@ -2,11 +2,17 @@
 
 import ipaddress
 import json
+import logging
 import os
 import shutil
+import socket
+import stat
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 
 def private_bridge_subnet(subnet: str, minimum_addresses: int) -> ipaddress.IPv4Network:
@@ -124,6 +130,62 @@ def proxy_service(workloads: dict, hosts: list[str]) -> dict:
     }
 
 
+def _public_ipv4(ip: str) -> bool:
+    try:
+        return isinstance(ipaddress.ip_address(ip), ipaddress.IPv4Address) and ipaddress.ip_address(ip).is_global
+    except ValueError:
+        return False
+
+
+def refresh_destinations(instance: Path, resolve=None) -> list[str]:
+    """Re-resolve the pinned egress destination addresses before the proxy starts.
+
+    The proxy connects upstream only to the addresses pinned in
+    ``egress/policy/policy.json`` at ``sandbox init`` time, so a destination
+    that moved keeps the sandbox on a stale address.  A transient DNS outage
+    must not block startup: hosts that cannot be resolved, or that no longer
+    resolve to public IPv4 addresses, keep their stored pins.  Returns the
+    hosts whose addresses changed.
+    """
+    if resolve is None:
+
+        def resolve(host: str) -> list[str]:
+            return socket.gethostbyname_ex(host)[2]
+
+    policy_path = instance / "egress" / "policy" / "policy.json"
+    try:
+        data = json.loads(policy_path.read_text())
+    except json.JSONDecodeError as exc:
+        raise SystemExit(f"Sandbox cannot start: invalid egress policy {policy_path}: {exc}") from exc
+    destinations = data.get("destinations")
+    if not isinstance(destinations, dict) or not all(
+        isinstance(entry, dict) and isinstance(entry.get("addresses"), list) for entry in destinations.values()
+    ):
+        raise SystemExit(f"Sandbox cannot start: invalid destinations in {policy_path}")
+    changed = []
+    for host, entry in destinations.items():
+        pinned = entry["addresses"]
+        try:
+            addresses = sorted(set(resolve(host)))
+        except OSError:
+            logger.warning("Egress destination %s kept pinned addresses %s: resolution failed", host, pinned)
+            continue
+        if not addresses or not all(_public_ipv4(ip) for ip in addresses):
+            logger.warning(
+                "Egress destination %s kept pinned addresses %s: no public IPv4 address returned", host, pinned
+            )
+            continue
+        if addresses != pinned:
+            entry["addresses"] = addresses
+            changed.append(host)
+    if changed:
+        staging = policy_path.with_name(policy_path.name + ".tmp")
+        staging.write_text(json.dumps(data, indent=2))
+        staging.chmod(stat.S_IMODE(policy_path.stat().st_mode))
+        os.replace(staging, policy_path)
+    return changed
+
+
 def write_proxy(instance: Path, policy: dict, rules: dict) -> None:
     base = instance / "egress"
     base.mkdir(parents=True, mode=0o700)
@@ -187,3 +249,11 @@ def write_proxy(instance: Path, policy: dict, rules: dict) -> None:
         (config / "graphql/LICENSE").write_text(license_text)
     shutil.copyfile(Path(__file__).parent / "sandbox_templates/egress_proxy.py.in", config / "proxy.py")
     (config / "policy.json").write_text(json.dumps({**rules, "destinations": policy}, indent=2))
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        raise SystemExit(f"usage: {sys.argv[0]} INSTANCE_DIR")
+    changed = refresh_destinations(Path(sys.argv[1]).expanduser())
+    if changed:
+        print(f"Refreshed egress destination addresses: {', '.join(sorted(changed))}")
