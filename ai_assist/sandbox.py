@@ -206,7 +206,7 @@ def _build_compose(
         "networks": ["mcp-net"],
     }
 
-    network: dict = {"driver": "bridge"}
+    network: dict = {"driver": "bridge", "dns_enabled": True}
     if "egress-proxy" in features:
         network["internal"] = True
         security_opt.append("no-new-privileges:true")
@@ -298,6 +298,24 @@ def _build_compose(
     if "egress-proxy" in features:
         networks["upstream"] = {"driver": "bridge"}
         services["egress-proxy"] = proxy_service(services, [host.partition(":")[0] for host in egress_hosts or []])
+    if stack and stack.services:
+        # A service that declares its own runtime profile (user, capabilities)
+        # opts out of the blanket workload hardening: its entrypoint manages
+        # privileges itself, and its network namespace stays egress-guarded.
+        for name in stack.services:
+            service = services[name]
+            profile = service.pop("_stack_profile", None)
+            if profile is None:
+                continue
+            if profile["user"] is not None:
+                service["user"] = profile["user"]
+            service["cap_add"] = profile["cap_add"]
+            service.pop("cap_drop", None)
+            service["security_opt"] = [
+                opt for opt in service.get("security_opt", []) if opt != "no-new-privileges:true"
+            ]
+            if not service["security_opt"]:
+                del service["security_opt"]
     if stack and stack.seed_services:
         # Attached after the egress wrapping: a seed shares its service's
         # (guarded) network namespace, so it needs no guard of its own.

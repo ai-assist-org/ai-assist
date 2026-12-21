@@ -24,7 +24,14 @@ REQUIREMENT_PATTERN = re.compile(
 
 
 class StackService(BaseModel):
-    """A compose sidecar the repo's tests need."""
+    """A compose sidecar the repo's tests need.
+
+    ``user`` and ``cap_add`` declare the service's own runtime profile: images
+    whose entrypoint manages privileges (postgres, most databases) cannot run
+    under the sandbox's blanket ``cap_drop: ALL`` + ``no-new-privileges``
+    hardening, so declaring either opts the service out of it. The service is
+    still egress-guarded like every workload.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
@@ -32,6 +39,16 @@ class StackService(BaseModel):
     env: dict[str, str] = Field(default_factory=dict)
     health: str | None = None
     seed: str | None = None
+    user: str | None = None
+    cap_add: list[str] | None = None
+
+    @field_validator("cap_add")
+    @classmethod
+    def _caps(cls, values: list[str] | None) -> list[str] | None:
+        for cap in values or []:
+            if not re.fullmatch(r"[A-Z][A-Z0-9_]*", cap):
+                raise ValueError(f"invalid capability {cap!r}: use a plain CAP name such as CHOWN or SETUID")
+        return values
 
 
 class StackPython(BaseModel):
@@ -148,9 +165,11 @@ def parse_manifest(path: Path) -> StackManifest:
 def load_stacks(workspace: Path) -> list[LoadedStack]:
     """Return every stack manifest of the clones under the sandbox workspace.
 
-    Clones live at ``workspace/workspace/<org>/<repo>`` (the agent's HOME is
-    /workspace); manifests elsewhere are ignored so an arbitrary file dropped
-    in the workspace cannot inject a stack.
+    ``workspace`` is the host path of the container's /workspace (the agent's
+    HOME): a clone lives at ``<workspace>/workspace/<org>/<repo>` — the
+    container's ``/workspace/workspace/<org>/<repo>``. Manifests elsewhere are
+    ignored so an arbitrary file dropped in the workspace cannot inject a
+    stack.
     """
     stacks: list[LoadedStack] = []
     for pattern in MANIFEST_GLOBS:

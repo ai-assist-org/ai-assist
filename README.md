@@ -778,11 +778,14 @@ The instances root directory is configurable via `AI_ASSIST_INSTANCES_DIR` (defa
 
 A repository can declare the development stack its tests need in
 `.ai-assist/stack.yml`; the sandbox picks it up from the clones under the
-instance workspace (`workspace/workspace/<org>/<repo>`) on every start, so an
+instance workspace (host `sandbox/workspace/<org>/<repo>`,
+`/workspace/workspace/<org>/<repo>` in the container) on every start, so an
 agent that clones the repo gets its services without a new sandbox. Instance
 creation records its parameters in `init.json`; starting an instance
-re-renders `compose.yaml` from them plus the workspace manifests, so editing
-or deleting a manifest takes effect on the next start. Instances created
+re-renders `compose.yaml` from them plus the workspace manifests — keeping
+`/sandbox mount add` bindings and any deployment tuning such as a pinned
+`userns_mode` — so editing or deleting a manifest takes effect on the next
+start. Instances created
 before this feature have no `init.json` and must be recreated before a stack
 manifest can be applied.
 
@@ -798,6 +801,8 @@ python:
 services:
   postgres:
     image: registry.access.redhat.com/rhel9/postgresql-16:latest
+    user: "26:26"                        # entrypoint-managed images need their own profile
+    cap_add: [CHOWN, SETUID, DAC_OVERRIDE]
     env: {POSTGRES_DB: dci}
     health: pg_isready -U postgres
     seed: pg_restore -h postgres -U postgres -d dci /stack/tests/data/restore.dump
@@ -814,10 +819,16 @@ check:
   - pytest tests/shell_commands/test_resolver.py -q
 ```
 
-- `services` are compose sidecars next to the sandbox's own: same network,
-  same egress guarding when the instance has the egress-proxy feature, and
-  health-gated startup. `health` is the command the container must satisfy
-  before the sandbox reports the service ready.
+- `services` are compose sidecars next to the sandbox's own: same network
+  (with DNS, so `postgresql://...@postgres/...` resolves), same egress
+  guarding when the instance has the egress-proxy feature, and health-gated
+  startup. `health` is the command the container must satisfy before the
+  sandbox reports the service ready.
+- Images whose entrypoint manages privileges themselves (postgres, most
+  databases) cannot run under the sandbox's blanket `cap_drop: ALL` +
+  `no-new-privileges` hardening; declare `user` and/or `cap_add` on the
+  service to run it with its own profile. The service's network namespace
+  stays egress-guarded either way.
 - `seed` runs once the service is healthy, in a one-shot container of the
   same image sharing the service's network namespace (reach it as
   `localhost`), with the repo mounted read-only at `/stack`. It reruns on

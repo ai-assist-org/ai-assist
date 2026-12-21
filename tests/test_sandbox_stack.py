@@ -20,7 +20,7 @@ def _manifest(**overrides) -> StackManifest:
 
 
 def _loaded(tmp_path: Path, repo: str = "fedora-ci/python-dciclient", **overrides) -> LoadedStack:
-    repo_path = tmp_path / "sandbox/workspace/workspace" / repo
+    repo_path = tmp_path / "sandbox/workspace" / repo
     return LoadedStack(repo=repo.rsplit("/", maxsplit=1)[-1], repo_path=repo_path, manifest=_manifest(**overrides))
 
 
@@ -93,15 +93,45 @@ class TestParseManifest:
 
 class TestLoadStacks:
     def test_finds_manifests_of_workspace_clones_only(self, tmp_path: Path) -> None:
-        workspace = tmp_path / "sandbox/workspace"
-        inside = workspace / "workspace/fedora-ci/python-dciclient/.ai-assist"
+        # load_stacks receives the host path of the container /workspace: a
+        # clone lives at workspace/<org>/<repo>, never one level deeper.
+        sandbox = tmp_path / "sandbox"
+        inside = sandbox / "workspace/fedora-ci/python-dciclient/.ai-assist"
         inside.mkdir(parents=True)
         (inside / "stack.yml").write_text("version: 1\nservices:\n  postgres:\n    image: img\n")
-        outside = workspace / "downloads/.ai-assist"
+        outside = sandbox / "workspace/downloads/.ai-assist"
         outside.mkdir(parents=True)
         (outside / "stack.yml").write_text("version: 1\nservices:\n  evil:\n    image: img\n")
-        stacks = __import__("ai_assist.stack_manifest", fromlist=["load_stacks"]).load_stacks(workspace)
+        stacks = __import__("ai_assist.stack_manifest", fromlist=["load_stacks"]).load_stacks(sandbox)
         assert [stack.repo for stack in stacks] == ["python-dciclient"]
+
+    def test_apply_stacks_discovers_the_documented_layout(self, tmp_path: Path) -> None:
+        from ai_assist.sandbox import DEFAULT_IMAGE, _build_compose
+
+        instance = tmp_path / "inst"
+        instance.mkdir()
+        compose = _build_compose(set())
+        (instance / "compose.yaml").write_text(yaml.dump(compose, default_flow_style=False, sort_keys=False))
+        (instance / "init.json").write_text(
+            json.dumps(
+                {
+                    "features": [],
+                    "image": DEFAULT_IMAGE,
+                    "timezone": None,
+                    "egress_hosts": None,
+                    "egress_subnet": None,
+                    "egress_upstream_subnet": None,
+                }
+            )
+        )
+        manifest_dir = instance / "sandbox/workspace/fedora-ci/python-dciclient/.ai-assist"
+        manifest_dir.mkdir(parents=True)
+        (manifest_dir / "stack.yml").write_text(f"version: 1\nservices:\n  postgres:\n    image: {POSTGRES_IMAGE}\n")
+        apply_stacks(instance)
+        services = yaml.safe_load((instance / "compose.yaml").read_text())["services"]
+        assert services["postgres"]["image"] == POSTGRES_IMAGE
+        state = json.loads((instance / "sandbox/.ai-assist/stack.json").read_text())
+        assert state["manifests"][0]["path"] == "/workspace/workspace/fedora-ci/python-dciclient"
 
 
 class TestRenderStack:
@@ -130,7 +160,7 @@ class TestRenderStack:
         assert seed["network_mode"] == "service:postgres"
         assert seed["restart"] == "no"
         assert seed["depends_on"] == {"postgres": {"condition": "service_healthy"}}
-        assert "./sandbox/workspace/workspace/fedora-ci/python-dciclient:/stack:ro,z" in seed["volumes"]
+        assert "./sandbox/workspace/fedora-ci/python-dciclient:/stack:ro,z" in seed["volumes"]
         assert seed["command"].startswith("pg_restore")
 
     def test_seed_without_health_fails_loudly(self, tmp_path: Path) -> None:
@@ -261,6 +291,31 @@ class TestBuildComposeWithStack:
         assert "postgres" in guard_env["INTERNAL_PEERS"]
         assert "postgres" in guard_env["DNS_NAMES"]
 
+    def test_declared_profile_opts_out_of_the_blanket_hardening(self, tmp_path: Path) -> None:
+        service = {**_postgres_service(), "user": "26:26", "cap_add": ["CHOWN", "SETUID", "DAC_OVERRIDE"]}
+        stack = _loaded(tmp_path, services={"postgres": service})
+        rendered = render_stack(tmp_path, [stack])
+        compose = _build_compose({"egress-proxy"}, egress_hosts=["model.example.org:full_dlp"], stack=rendered)
+        postgres = compose["services"]["postgres"]
+        assert postgres["user"] == "26:26"
+        assert postgres["cap_add"] == ["CHOWN", "SETUID", "DAC_OVERRIDE"]
+        assert "cap_drop" not in postgres
+        assert "no-new-privileges:true" not in postgres.get("security_opt", [])
+        assert "_stack_profile" not in postgres
+
+    def test_undeclared_services_keep_the_hardening(self, tmp_path: Path) -> None:
+        stack = _loaded(tmp_path, services={"postgres": _postgres_service()})
+        rendered = render_stack(tmp_path, [stack])
+        compose = _build_compose({"egress-proxy"}, egress_hosts=["model.example.org:full_dlp"], stack=rendered)
+        postgres = compose["services"]["postgres"]
+        assert postgres["cap_drop"] == ["ALL"]
+        assert "no-new-privileges:true" in postgres["security_opt"]
+
+    def test_the_sandbox_network_resolves_service_names(self, tmp_path: Path) -> None:
+        for features in (set(), {"egress-proxy"}):
+            compose = _build_compose(features, egress_hosts=["model.example.org:full_dlp"] if features else None)
+            assert compose["networks"]["mcp-net"]["dns_enabled"] is True
+
 
 class TestApplyStacks:
     def _instance(self, tmp_path: Path, features: set[str] | None = None, egress_hosts: list[str] | None = None):
@@ -283,7 +338,7 @@ class TestApplyStacks:
         return instance
 
     def _add_manifest(self, instance: Path) -> None:
-        manifest_dir = instance / "sandbox/workspace/workspace/fedora-ci/python-dciclient/.ai-assist"
+        manifest_dir = instance / "sandbox/workspace/fedora-ci/python-dciclient/.ai-assist"
         manifest_dir.mkdir(parents=True)
         (manifest_dir / "stack.yml").write_text(
             "version: 1\n"
@@ -324,7 +379,7 @@ class TestApplyStacks:
 
     def test_invalid_manifest_fails_loudly(self, tmp_path: Path) -> None:
         instance = self._instance(tmp_path)
-        manifest_dir = instance / "sandbox/workspace/workspace/fedora-ci/python-dciclient/.ai-assist"
+        manifest_dir = instance / "sandbox/workspace/fedora-ci/python-dciclient/.ai-assist"
         manifest_dir.mkdir(parents=True)
         (manifest_dir / "stack.yml").write_text("version: 1\nservices:\n  postgres: {}\n")
         try:
@@ -338,7 +393,7 @@ class TestApplyStacks:
         instance = self._instance(tmp_path)
         self._add_manifest(instance)
         apply_stacks(instance)
-        (instance / "sandbox/workspace/workspace/fedora-ci/python-dciclient/.ai-assist/stack.yml").unlink()
+        (instance / "sandbox/workspace/fedora-ci/python-dciclient/.ai-assist/stack.yml").unlink()
         apply_stacks(instance)
         services = yaml.safe_load((instance / "compose.yaml").read_text())["services"]
         assert "postgres" not in services
@@ -356,6 +411,21 @@ class TestApplyStacks:
         ai_assist = yaml.safe_load((instance / "compose.yaml").read_text())["services"]["ai-assist"]
         assert ai_assist["command"] == "/monitor"
         assert "stdin_open" not in ai_assist
+
+    def test_preserves_mounts_and_deployment_tuning(self, tmp_path: Path) -> None:
+        instance = self._instance(tmp_path, features={"dci"})
+        data = yaml.safe_load((instance / "compose.yaml").read_text())
+        ai_assist = data["services"]["ai-assist"]
+        ai_assist["volumes"].append("./readonly-repos:/workspace/workspace/repos:ro,z")
+        data["services"]["ai-assist"]["userns_mode"] = "container:prod-network_1"
+        data["services"]["dci-mcp-server"] = {"container_name": "prod_dci-mcp-server_1"}
+        (instance / "compose.yaml").write_text(yaml.dump(data, default_flow_style=False, sort_keys=False))
+        self._add_manifest(instance)
+        apply_stacks(instance)
+        services = yaml.safe_load((instance / "compose.yaml").read_text())["services"]
+        assert "./readonly-repos:/workspace/workspace/repos:ro,z" in services["ai-assist"]["volumes"]
+        assert services["ai-assist"]["userns_mode"] == "container:prod-network_1"
+        assert services["dci-mcp-server"]["container_name"] == "prod_dci-mcp-server_1"
 
 
 class TestRecordStackStatus:
@@ -529,7 +599,7 @@ class TestStackImage:
         return instance
 
     def _add_manifest(self, instance: Path) -> None:
-        manifest_dir = instance / "sandbox/workspace/workspace/fedora-ci/python-dciclient/.ai-assist"
+        manifest_dir = instance / "sandbox/workspace/fedora-ci/python-dciclient/.ai-assist"
         manifest_dir.mkdir(parents=True)
         (manifest_dir / "stack.yml").write_text(
             "version: 1\n" "packages: [postgresql-server]\n" "python:\n  requirements: ['psycopg[binary]>=3.1']\n"
@@ -635,7 +705,7 @@ class TestEgressApproval:
         return instance
 
     def _add_manifest(self, instance: Path, host: str, profile: str) -> Path:
-        manifest_dir = instance / "sandbox/workspace/workspace/fedora-ci/python-dciclient/.ai-assist"
+        manifest_dir = instance / "sandbox/workspace/fedora-ci/python-dciclient/.ai-assist"
         manifest_dir.mkdir(parents=True)
         manifest = manifest_dir / "stack.yml"
         manifest.write_text(f"version: 1\negress:\n  - host: {host}\n    profile: {profile}\n")
@@ -689,7 +759,7 @@ class TestEgressApproval:
     def test_conflicting_profiles_are_refused(self, tmp_path: Path) -> None:
         instance = self._instance(tmp_path, stack_destinations={"pypi.org": "full_dlp"})
         self._add_manifest(instance, "pypi.org", "full_dlp")
-        other = instance / "sandbox/workspace/workspace/fedora-ci/other/.ai-assist"
+        other = instance / "sandbox/workspace/fedora-ci/other/.ai-assist"
         other.mkdir(parents=True)
         (other / "stack.yml").write_text("version: 1\negress:\n  - host: pypi.org\n    profile: secrets_only\n")
         apply_stacks(instance)

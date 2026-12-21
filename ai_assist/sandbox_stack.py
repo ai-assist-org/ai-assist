@@ -103,6 +103,8 @@ def render_stack(instance: Path, stacks: list[LoadedStack]) -> RenderedStack:
                 "environment": dict(service.env),
                 "networks": ["mcp-net"],
             }
+            if service.user is not None or service.cap_add is not None:
+                compose_service["_stack_profile"] = {"user": service.user, "cap_add": service.cap_add or []}
             if service.health:
                 compose_service["healthcheck"] = {
                     "test": ["CMD-SHELL", service.health],
@@ -134,7 +136,7 @@ def render_stack(instance: Path, stacks: list[LoadedStack]) -> RenderedStack:
         rendered.state.setdefault("manifests", []).append(
             {
                 "repo": stack.repo,
-                "path": f"/workspace{stack.repo_path.relative_to(instance / 'sandbox')}",
+                "path": f"/workspace/{stack.repo_path.relative_to(instance / 'sandbox')}",
                 "checks": list(manifest.check),
             }
         )
@@ -323,7 +325,7 @@ def apply_stacks(instance: Path) -> None:
     from .sandbox import _build_compose
 
     state_file = instance / STATE_RELATIVE_PATH
-    stacks = load_stacks(instance / "sandbox" / "workspace")
+    stacks = load_stacks(instance / "sandbox")
     if not stacks and not state_file.is_file():
         return
     init_file = instance / INIT_RELATIVE_PATH
@@ -370,13 +372,30 @@ def apply_stacks(instance: Path) -> None:
 
 
 def _preserve_service_mutations(compose: dict, current: dict) -> None:
-    """Keep the /monitor command /sandbox service install writes into compose."""
-    previous = (current or {}).get("services", {}).get("ai-assist", {})
-    ai_assist = compose["services"]["ai-assist"]
-    if "command" in previous:
-        ai_assist["command"] = previous["command"]
-        ai_assist.pop("stdin_open", None)
-        ai_assist.pop("tty", None)
+    """Keep the changes made to compose.yaml after /sandbox init.
+
+    Regeneration must not lose the /monitor command /sandbox service install
+    writes, the read-only host mounts registered via /sandbox mount add (they
+    live only in compose.yaml), or deployment tuning such as a pinned
+    ``userns_mode``/``container_name`` — everything an operator or a later
+    subcommand changed outside the generated shape.
+    """
+    previous_services = (current or {}).get("services", {})
+    for name, service in compose["services"].items():
+        previous = previous_services.get(name)
+        if not isinstance(previous, dict):
+            continue
+        for key in ("userns_mode", "container_name"):
+            if key in previous and previous[key] != service.get(key):
+                service[key] = previous[key]
+        if name != "ai-assist":
+            continue
+        if "command" in previous:
+            service["command"] = previous["command"]
+            service.pop("stdin_open", None)
+            service.pop("tty", None)
+        volumes = service.setdefault("volumes", [])
+        volumes.extend(entry for entry in previous.get("volumes", []) if entry not in volumes)
 
 
 def record_stack_status(instance: Path, compose: list[str]) -> None:
