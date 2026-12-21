@@ -1342,3 +1342,27 @@ are unaffected.
 ## License
 
 See LICENSE file for details.
+
+## Durable event inbox
+
+Use `internal__events_publish` with a channel such as `ci` and a JSON object
+such as `{"dedupe_key":"pr-42-comment-7","pr":42}`. The channel is created
+automatically in the active configuration directory. Use
+`internal__events_consume` on the same channel to wait for one event.
+Omit `timeout_seconds` to wait indefinitely or pass zero to check once.
+A timeout returns `no events`.
+
+Pass the returned `event_id` to `internal__events_ack` after success or
+`internal__events_nack` with `retry=true` to retry and `false` to reject.
+The receipt changes on redelivery. Make handlers idempotent and keep them
+shorter than the lease. Completed dedupe keys suppress later delivery.
+
+Use `internal__events_list` to check counts and waiting consumers and
+`internal__events_peek` to inspect a channel. Preview cleanup with
+`internal__events_purge` using a channel and state (`inbox`, `done` or
+`dead`). Deletion requires `confirm=true` and approval under the active permission mode. Removing completed
+events also removes their deduplication records.
+
+Set `AI_ASSIST_EVENTS_LEASE_TTL` (600 seconds), `AI_ASSIST_EVENTS_MAX_RETRIES`
+(5 failed attempts) and `AI_ASSIST_EVENTS_RESCAN_INTERVAL` (30 seconds)
+to tune recovery. See [AWL event loops](docs/AWL_SPECIFICATIONS.md#event-loops).

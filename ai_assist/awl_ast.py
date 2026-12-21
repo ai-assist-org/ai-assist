@@ -46,6 +46,8 @@ class LoopNode:
     limit: int | None = None
     collect: str | None = None
     collect_fields: list[str] = field(default_factory=list)
+    channel: str | None = None
+    max_time: int | None = None
 
 
 @dataclass

@@ -33,7 +33,9 @@ from .audit import AuditLogger, audited_call, record_authorization_event
 from .command_timeout import current_command_timeout_budget
 from .config import NO_TIME_LIMIT, AiAssistConfig, MCPChannelConfig, MCPServerConfig, get_config_dir
 from .effort import effort_output_config
+from .event_inbox import EventInbox
 from .event_source_mcp import EVENT_NOTIFICATION_METHOD, MCPEventEnvelope
+from .events_tools import EventsTools
 from .filesystem_tools import FilesystemTools
 from .identity import get_identity
 from .introspection_tools import IntrospectionTools
@@ -524,6 +526,15 @@ class AiAssistAgent:
 
         # Initialize think tool (planning/reasoning scratchpad)
         self.think_tool = ThinkTool()
+        self.events_tools = EventsTools(
+            EventInbox(
+                get_config_dir(),
+                getattr(self.config, "events_lease_ttl", 600),
+                getattr(self.config, "events_max_retries", 5),
+                getattr(self.config, "events_rescan_interval", 30),
+            ),
+            self,
+        )
         self.task_result_tool = TaskResultTool()  # offered only while an AWL task runs
 
         # Initialize JSON query tool (requires jq)
@@ -791,6 +802,7 @@ class AiAssistAgent:
             [
                 (self.script_execution_tools, "script execution tools (SECURITY: enabled)", False, True),
                 (self.think_tool, "", False, True),
+                (self.events_tools, "", False, True),
                 (self.transform_tools, "", False, True),
                 (self.json_tools, "JSON query tools (jq)", False, True),
             ]

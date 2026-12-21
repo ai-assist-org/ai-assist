@@ -516,3 +516,12 @@ workflows/                     # Shipped AWL workflows; helpers in <workflow>/li
 presentation/                  # LaTeX/Beamer slides (make -C presentation)
 emacs/                         # AWL major mode for Emacs
 ```
+
+### Event inbox
+
+The instance stores channels under `events/`. Publishers sync a temporary
+file and rename it into `inbox/`. A rename into `processing/` assigns a
+unique claim receipt. Consumers rescan on watchdog signals and periodically
+recover expired claims. Acknowledgement moves claims to `done/` and exhausted
+ordinary events go to `dead/`. This provides at-least-once delivery independently
+of workflow checkpointing and named task triggers.

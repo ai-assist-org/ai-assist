@@ -42,7 +42,8 @@ def _release_shared_observer(watch_path: str) -> None:
     observer, refcount = _shared_observers[watch_path]
     if refcount <= 1:
         observer.stop()
-        observer.join(timeout=2.0)
+        if observer.is_alive():
+            observer.join(timeout=2.0)
         del _shared_observers[watch_path]
     else:
         _shared_observers[watch_path] = (observer, refcount - 1)

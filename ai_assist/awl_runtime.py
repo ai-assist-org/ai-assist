@@ -343,7 +343,7 @@ def validate_workflow_variables(workflow: WorkflowNode, initial_variables: set[s
                 _walk(node.then_body)
                 _walk(node.else_body)
             elif isinstance(node, LoopNode):
-                if node.collection not in defined:
+                if not node.channel and node.collection not in defined:
                     warnings.append(f"@loop: collection variable '{node.collection}' used before definition")
                 # item_var is available inside the body
                 defined.add(node.item_var)
@@ -1051,7 +1051,66 @@ class AWLRuntime:
         else:
             await self._execute_body(node.else_body)
 
+    async def _event_call(self, action: str, **args: Any) -> str:
+        name = "internal__events_" + action
+        result = await self._agent._execute_tool(name, args)
+        history = getattr(self._agent, "last_tool_calls", None)
+        if history and history[-1]["tool_name"] == name:
+            history.pop()
+        if result.startswith("Error"):
+            raise AWLRuntimeError(result)
+        return result
+
+    async def _event_loop(self, node: LoopNode) -> str | None:
+        clock = asyncio.get_running_loop().time
+        deadline = clock() + node.max_time if node.max_time else None
+        count = 0
+        self._loop_depth += 1
+        try:
+            while node.limit is None or count < node.limit:
+                if deadline and clock() >= deadline:
+                    break
+                args: dict[str, Any] = {"channel": node.channel}
+                if deadline:
+                    args["timeout_seconds"] = deadline - clock()
+                raw = await self._event_call("consume", **args)
+                if raw == "no events":
+                    break
+                event = json.loads(raw)
+                receipt = event["event_id"]
+                if event.get("type") == "control":
+                    if event.get("action") == "exit":
+                        return receipt
+                    logger.warning("Ignoring unknown event control action")
+                    await self._event_call("ack", event_id=receipt)
+                    continue
+                self._variables[node.item_var] = event
+                count += 1
+                start = len(self._task_outcomes)
+                stop = False
+                try:
+                    await self._execute_body(node.body)
+                except (_BreakSignal, _ContinueSignal) as signal:
+                    stop = isinstance(signal, _BreakSignal)
+                failed = any(o.status != "success" for o in self._task_outcomes[start:])
+                del self._task_outcomes[start:]
+                if failed:
+                    await self._event_call("nack", event_id=receipt, retry=True)
+                else:
+                    await self._event_call("ack", event_id=receipt)
+                if stop:
+                    break
+        finally:
+            self._loop_depth -= 1
+        return None
+
     async def _execute_loop(self, node: LoopNode):
+        if node.channel:
+            exit_receipt = await self._event_loop(node)
+            if exit_receipt:
+                await self._event_call("ack", event_id=exit_receipt)
+                raise _ReturnSignal("event_exit")
+            return
         if node.collection not in self._variables:
             logger.warning(
                 "AWL @loop '%s': collection variable '%s' is not defined",

@@ -5,6 +5,7 @@ description = "AI assistant with MCP integration, agent skills, knowledge graph,
 readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
+    "watchdog>=7.1.1",
     "mcp-agent>=0.2.6",
     "mcp>=2.3.0",
     "anthropic[vertex]>=2.22.0",
