@@ -6,7 +6,7 @@ import os
 import stat
 import subprocess  # nosec B404
 from pathlib import Path
-from typing import Literal, cast
+from typing import Literal, cast, get_args
 
 import yaml
 from dotenv import load_dotenv
@@ -378,7 +378,8 @@ def _env_role_effort(var: str) -> EffortSetting | None:
     return _split_model_effort(os.getenv(var))[1]
 
 
-ProviderName = Literal["anthropic", "openai"]
+ProviderName = Literal["anthropic", "openai", "responses", "chatgpt"]
+PROVIDERS: dict[str, ProviderName] = {name: name for name in get_args(ProviderName)}
 
 
 def _default_provider() -> ProviderName:
@@ -397,6 +398,7 @@ def _default_provider() -> ProviderName:
 class AiAssistConfig(BaseModel):
     """Main ai-assist configuration"""
 
+    chatgpt_dir: Path = Field(default_factory=lambda: get_config_dir() / "chatgpt")
     openai_base_url: str | None = Field(default_factory=lambda: os.getenv("OPENAI_BASE_URL") or None)
     openai_api_key: str | None = Field(default_factory=lambda: os.getenv("OPENAI_API_KEY") or None, repr=False)
     provider: ProviderName = Field(default_factory=_default_provider, validate_default=True)
@@ -764,6 +766,7 @@ class AiAssistConfig(BaseModel):
         mcp_servers = load_mcp_servers_from_yaml(mcp_servers_file)
 
         return cls(
+            chatgpt_dir=config_dir.expanduser() / "chatgpt",
             anthropic_api_key=os.getenv("ANTHROPIC_API_KEY", ""),
             vertex_project_id=os.getenv("ANTHROPIC_VERTEX_PROJECT_ID"),
             vertex_region=os.getenv("ANTHROPIC_VERTEX_REGION"),

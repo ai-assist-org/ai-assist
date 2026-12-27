@@ -13,7 +13,8 @@ hide:
 ### AI Assistant for Knowledge Workers
 
 Automate workflows, monitor events, and query MCP tools with Anthropic
-Messages or OpenAI Chat Completions. You can also
+Messages, OpenAI Chat Completions, or the Responses API.
+[Sign in with ChatGPT](getting-started.md#chatgpt-plan) to use an eligible plan. You can also
 [connect a compatible endpoint](getting-started.md#configure-authentication).
 
 [Get Started](getting-started.md){ .md-button .md-button--primary }

@@ -7,7 +7,7 @@
 
 # ai-assist - AI Assistant for Knowledge Workers
 
-An intelligent AI assistant powered by an LLM through Anthropic Messages or OpenAI Chat Completions, Skills and MCP (Model Context Protocol) that helps knowledge workers with periodic automated monitoring and interactive querying.
+ai-assist combines Skills and MCP (Model Context Protocol) tools for interactive queries and automated monitoring. Choose Anthropic Messages, OpenAI Chat Completions, or OpenAI Responses with an API key or an eligible ChatGPT plan.
 
 Works with MCP servers like:
 - [DCI MCP Server](https://github.com/redhat-community-ai-tools/dci-mcp-server) for DCI and Jira
@@ -39,7 +39,10 @@ Works with skills like:
 
 ### Prerequisites
 
-Choose ONE authentication method:
+Choose a sign-in method for your main model. Configure additional providers if you use them for specific tasks.
+
+- **[ChatGPT plan](#chatgpt-plan)** — sign in with your browser on a local installation.
+- **[OpenAI API or compatible endpoint](#openai-compatible-models)** — use an API key for Chat Completions or Responses.
 - **Vertex AI** (Google Cloud): Enterprise/company Claude access
 - **Direct API** (Anthropic): Personal use with free tier
 - **Custom endpoint**: OpenRouter or self-hosted models via any Anthropic-Messages-compatible endpoint
@@ -118,6 +121,29 @@ takes precedence.
 Run `ai-assist /doctor` to send a cheap live query to every configured model and
 effort — and to the jev service when it is configured — and report which work.
 
+### ChatGPT plan
+
+For a local installation with an eligible ChatGPT account, sign in through
+your browser and list the model IDs available to that account.
+
+```bash
+ai-assist /chatgpt-login
+ai-assist /chatgpt-models
+```
+
+Set `AI_ASSIST_PROVIDER=chatgpt` and `AI_ASSIST_MODEL` to a listed ID in
+the instance’s `.env`. Replace any proxy aliases in tier and role settings.
+Run `ai-assist /doctor` to test the configured models. Requests count
+toward your plan. This provider uses OpenAI’s public Responses endpoint
+and ignores API key and gateway settings.
+
+Tokens are saved locally under the instance’s `chatgpt/` directory with
+owner-only file permissions. Keep that directory private and out of version
+control. Access tokens refresh on demand. Repeat sign-in if access is revoked.
+Use `ai-assist /chatgpt-logout` to revoke the session.
+See [Getting Started](docs/getting-started.md#chatgpt-plan) for setup and
+[Multiple Instances](docs/MULTI_INSTANCE.md#chatgpt-sign-in-for-a-monitor) for scheduled work.
+
 ### OpenAI-compatible models
 
 Anthropic remains the default, including Vertex and custom Messages endpoints.
@@ -136,9 +162,9 @@ Use `--provider openai --model MODEL` for one invocation. In interactive mode,
 asks before clearing conversation history and switching. Finish background tasks first.
 
 Each provider has its own endpoint and credentials. The OpenAI client uses
-`OPENAI_API_KEY`, never the Anthropic key. Use only trusted endpoints. The gateway
-must support streaming Chat Completions and function calls for agent workflows.
-Models that require the Responses API are unsupported. Explicit prompt cache
+`OPENAI_API_KEY`, never the Anthropic key. Use only trusted endpoints. For agent workflows, the gateway
+must support streaming and function calls on the selected API.
+Use `AI_ASSIST_PROVIDER=responses` for the Responses API with the same key and API root. Explicit prompt cache
 breakpoints are specific to Anthropic. Chat Completions maps `:max` to `xhigh`.
 Use `:no` when a model rejects reasoning effort.
 

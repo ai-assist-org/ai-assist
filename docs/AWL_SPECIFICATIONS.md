@@ -170,8 +170,23 @@ Expose: jira_ticket
 
 Use `AI_ASSIST_PROVIDER_LOW`, `AI_ASSIST_PROVIDER_MEDIUM` or
 `AI_ASSIST_PROVIDER_HIGH` with the matching model variable to select
-`openai` or `anthropic` for a tier. A task inherits the active provider
-when its tier has no provider override. The selection ends with the task.
+a provider for a tier. Use `anthropic` for Messages, `openai` for Chat
+Completions, `responses` for API-key Responses, or `chatgpt` for a signed-in
+ChatGPT plan. A task inherits the active provider when its tier has no
+provider override. The selection ends with the task.
+
+For example, to use a ChatGPT plan only for high-tier tasks, first
+[sign in](getting-started.md#chatgpt-plan) for the instance running AWL.
+Use the first column from `ai-assist /chatgpt-models` as the model ID.
+
+```dotenv
+AI_ASSIST_PROVIDER_HIGH=chatgpt
+AI_ASSIST_MODEL_HIGH=your-listed-model-id
+```
+
+Set the session provider and model explicitly if the main session should
+use a different provider. Otherwise the high tier can supply the session
+default when no session model is configured.
 
 `model` selects an abstract **capability level** for a single task, so scripts
 stay provider-neutral. The valid values are `low`, `medium`, `high`, and

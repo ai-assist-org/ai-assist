@@ -30,6 +30,34 @@ Each instance uses its own isolated configuration directory containing:
 - **skills-cache/** - Cached Agent Skills
 - **interactive_history.txt** - Interactive mode command history
 
+## ChatGPT sign-in for a monitor
+
+Set `AI_ASSIST_CONFIG_DIR` before signing in. Use the same operating system
+account and configuration directory as the monitor.
+
+```bash
+export AI_ASSIST_CONFIG_DIR="$HOME/.ai-assist-personal"
+ai-assist /chatgpt-login
+ai-assist /chatgpt-models
+```
+
+In that directory’s `.env`, set `AI_ASSIST_PROVIDER=chatgpt` and
+`AI_ASSIST_MODEL` to a listed model ID. Preserve credentials for the
+instance’s MCP servers. Check any tier, synthesis and compaction overrides.
+Settings omitted from the instance file can come from the shell or project
+`.env`. Set the provider explicitly in each profile.
+
+Run `ai-assist /doctor` in the same shell before starting the monitor.
+Restart a running monitor after changing its configuration. Scheduled work
+refreshes access tokens on demand. If authorization expires or is revoked,
+repeat `ai-assist /chatgpt-login` interactively and rerun `/doctor`.
+
+Each directory holds one registration in `chatgpt/session.json`. Changing
+the `.env` file leaves that registration in place. Use a separate directory
+for a different account. Keep session files out of version control and
+shared workspaces. To revoke a session, select its directory and run
+`ai-assist /chatgpt-logout`. The registration remains for future sign-ins.
+
 ## Configuration Priority
 
 The configuration directory is determined by (highest priority first):
