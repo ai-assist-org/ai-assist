@@ -1630,10 +1630,15 @@
 - <strong><code>no_longer_valid</code></strong>: The fact stopped being true (e.g., user changed preference)
 - <strong><code>retract</code></strong>: The belief was incorrect (e.g., wrong assumption)</p>
 <h3 id="future-knowledge">Future Knowledge<a class="headerlink" href="#future-knowledge" title="Permanent link">&para;</a></h3>
-<p>The agent can store facts that will become true in the future:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>You: I'll be at a conference in Berlin on July 10
-<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a>Agent: [Calls internal__save_knowledge(..., valid_from="2026-07-10")]
+<p>The agent can store facts that will become true in the future, optionally
+for a bounded window:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>You: I'll be at a conference in Berlin July 10-12
+<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a>Agent: [Calls internal__save_knowledge(..., valid_from="2026-07-10", valid_to="2026-07-12")]
 </code></pre></div>
+<p>Once the <code>valid_to</code> date passes, the entry automatically stops appearing in
+current searches and system prompt injection — no need to expire it manually.
+It remains queryable through temporal snapshots (<code>internal__kg_snapshot</code> with
+<code>mode="valid_at"</code>).</p>
 <p>Future-dated knowledge is excluded from normal searches and system prompt injection by default — it only surfaces when its <code>valid_from</code> date arrives. The agent can explicitly query future entries:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>You: What do you know about my upcoming plans?
 <a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>Agent: [Calls internal__search_knowledge(include_future=true)]
