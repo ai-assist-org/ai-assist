@@ -12,7 +12,10 @@ from .tasks import TaskLoader
 
 TRIGGER_TYPES_TIME = {"interval", "schedule", "interval_range", "once"}
 TRIGGER_TYPES_EVENT = {"mqtt", "dbus", "file", "mcp"}
-TRIGGER_TYPES_ALL = TRIGGER_TYPES_TIME | TRIGGER_TYPES_EVENT
+# Fires once when the scheduler starts; the action is expected to run for the
+# whole life of the service (typically an endless AWL event loop).
+TRIGGER_TYPES_STARTUP = {"startup"}
+TRIGGER_TYPES_ALL = TRIGGER_TYPES_TIME | TRIGGER_TYPES_EVENT | TRIGGER_TYPES_STARTUP
 
 
 class ActionDefinition(BaseModel):
@@ -47,6 +50,10 @@ class ActionDefinition(BaseModel):
     @property
     def is_event_based(self) -> bool:
         return self.trigger_type in TRIGGER_TYPES_EVENT
+
+    @property
+    def is_startup(self) -> bool:
+        return self.trigger_type in TRIGGER_TYPES_STARTUP
 
     @property
     def is_mcp_prompt(self) -> bool:
@@ -121,6 +128,14 @@ class ActionDefinition(BaseModel):
                 raise ValueError("MCP trigger requires 'event' field")
             if "arguments" in self.trigger and not isinstance(self.trigger["arguments"], dict):
                 raise ValueError("MCP trigger arguments must be an object")
+
+        elif trigger_type == "startup":
+            if "respawn" in self.trigger and not isinstance(self.trigger["respawn"], bool):
+                raise ValueError("Startup trigger 'respawn' must be a boolean")
+            if "respawn_delay" in self.trigger:
+                delay = self.trigger["respawn_delay"]
+                if not isinstance(delay, (int, float)) or isinstance(delay, bool) or delay <= 0:
+                    raise ValueError("Startup trigger 'respawn_delay' must be a positive number")
 
         if self.is_mcp_prompt:
             try:

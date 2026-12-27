@@ -535,3 +535,19 @@ unique claim receipt. Consumers rescan on watchdog signals and periodically
 recover expired claims. Acknowledgement moves claims to `done/` and exhausted
 ordinary events go to `dead/`. This provides at-least-once delivery independently
 of workflow checkpointing and named task triggers.
+
+Publishing with a `coalesce_key` gives pending events latest-wins semantics:
+same-keyed events still waiting in `inbox/` are removed once the new event
+lands, so a burst of updates for the same subject collapses into its newest
+representative. Events already claimed into `processing/` are never touched —
+a crash can only leave a duplicate to process, never a lost event.
+
+External producers (a sidecar container sharing only the events directory)
+publish without a model or credentials:
+
+```bash
+some-event-source | ai-assist /events publish --channel ci [--root <config-dir>] [--coalesce-key <key>]
+```
+
+`--root` selects the configuration directory holding the `events/` tree; it
+defaults to the agent's own configuration directory.

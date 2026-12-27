@@ -165,6 +165,14 @@ register_command(CommandDef("/chatgpt-models", "List available ChatGPT plan mode
 register_command(CommandDef("/chatgpt-logout", "Revoke the ChatGPT session", mode="cli"))
 register_command(CommandDef("/doctor", "Check configured models and services with cheap queries", mode="cli"))
 register_command(CommandDef("/run", "Execute an AWL workflow", mode="cli", args="<script.awl>"))
+register_command(
+    CommandDef(
+        "/events",
+        "Publish a JSON event from stdin to an inbox channel",
+        mode="cli",
+        args="publish --channel <name> [--root <dir>] [--coalesce-key <key>]",
+    )
+)
 register_command(CommandDef("/identity-show", "Show current identity", mode="cli"))
 register_command(CommandDef("/identity-init", "Initialize identity", mode="cli"))
 register_command(CommandDef("/kg-stats", "Show knowledge graph statistics", mode="cli"))

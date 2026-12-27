@@ -462,6 +462,61 @@ async def run_query(agent: AiAssistAgent, query: str):
     print(response)
 
 
+def events_publish_command(args: list[str], stdin_text: str) -> int:
+    """Handle ``ai-assist /events publish`` — an external producer entrypoint.
+
+    Reads one JSON event from stdin and publishes it to an inbox channel.
+    Needs no agent and no model credentials, so a producer sidecar (a container
+    sharing only the events directory) can call it directly. ``--root`` selects
+    the configuration directory holding the ``events/`` tree, for sidecars that
+    do not see the agent's own config directory.
+    """
+    from pathlib import Path
+
+    usage = "Usage: ai-assist /events publish --channel <name> [--root <dir>] [--coalesce-key <key>] < event.json"
+    if not args or args[0] != "publish":
+        print(usage)
+        return 1
+    channel = None
+    root = None
+    coalesce_key = None
+    rest = args[1:]
+    i = 0
+    while i < len(rest):
+        arg = rest[i]
+        if arg in ("--channel", "-c") and i + 1 < len(rest):
+            channel = rest[i + 1]
+        elif arg == "--root" and i + 1 < len(rest):
+            root = rest[i + 1]
+        elif arg in ("--coalesce-key", "-k") and i + 1 < len(rest):
+            coalesce_key = rest[i + 1]
+        else:
+            print(f"Error: unknown or incomplete argument '{arg}'\n{usage}")
+            return 1
+        i += 2
+    if not channel:
+        print(f"Error: --channel is required\n{usage}")
+        return 1
+    try:
+        event = json.loads(stdin_text)
+    except ValueError as exc:
+        print(f"Error: invalid JSON on stdin: {exc}")
+        return 1
+    if not isinstance(event, dict):
+        print("Error: expected a JSON object on stdin")
+        return 1
+    from .event_inbox import EventInbox
+
+    queue = EventInbox(Path(root) if root else get_config_dir())
+    try:
+        uid = queue.publish(channel, event, coalesce_key)
+    except (OSError, ValueError) as exc:
+        print(f"Error: {exc}")
+        return 1
+    print(uid)
+    return 0
+
+
 def _doctor_model_checks(agent: AiAssistAgent) -> list[tuple[str, str, str | None]]:
     """Return (label, model, effort) triples for every model the config will use.
 
@@ -939,7 +994,7 @@ async def main_async():
         + eval_commands
         + service_commands
         + sandbox_commands
-        + ["help"]
+        + ["events", "help"]
     )
 
     needs_agent = command not in no_agent_commands
@@ -1027,6 +1082,8 @@ async def main_async():
                 print("  /run <script.awl> [key=value ...]  - Run an AWL workflow script")
                 print("  /interactive [--session NAME] - Interactive mode")
                 print("  /status            - Show state statistics")
+                print("  /events publish --channel <name> [--root <dir>] [--coalesce-key <key>]")
+                print("                     - Publish a JSON event from stdin to an inbox channel")
                 print("  /clear-cache       - Clear expired cache")
                 print("  /doctor            - Check configured models and jev with cheap queries")
                 print("  /identity-show     - Show current identity configuration")
@@ -1091,6 +1148,8 @@ async def main_async():
                         owner = MCPServerLease.current_owner(lease_dir / f"{name}.json")
                         print(f"{name:20s}: {format_lease_owner(owner) if owner else 'not held'}")
                 print()
+            elif command == "events":
+                sys.exit(events_publish_command(sys.argv[2:], sys.stdin.read()))
             elif command == "clear-cache":
                 removed = state_manager.cleanup_expired_cache()
                 print(f"Cleared {removed} expired cache entries")

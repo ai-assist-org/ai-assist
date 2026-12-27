@@ -673,3 +673,140 @@ async def test_start_and_reload_never_start_event_sources_concurrently(mock_agen
         assert not overlaps
     finally:
         await s.stop()
+
+
+# --- startup actions ---
+
+
+def _startup_action(name="loop_action", respawn=None, enabled=True):
+    trigger = {"type": "startup"}
+    if respawn is not None:
+        trigger["respawn"] = respawn
+    return ActionDefinition(
+        name=name,
+        trigger=trigger,
+        prompt="/workspace/review-events.awl",
+        enabled=enabled,
+    )
+
+
+def _write_schedule(f, actions):
+    f.write_text(json.dumps({"version": "2.0", "actions": [a.to_dict() for a in actions]}))
+
+
+async def test_start_launches_startup_action(mock_agent, state_manager, tmp_path):
+    f = tmp_path / "event-schedules.json"
+    _write_schedule(f, [_startup_action()])
+    s = ActionScheduler(mock_agent, state_manager, f)
+    s.engine.execute_action = AsyncMock(return_value=_result(True))
+
+    tasks = await s.start()
+    assert "loop_action" in {t.get_name() for t in tasks}
+    await asyncio.wait_for(tasks[0], timeout=5)
+    s.engine.execute_action.assert_awaited_once_with(s.actions[0])
+    await s.stop()
+
+
+async def test_start_skips_disabled_startup_action(mock_agent, state_manager, tmp_path):
+    f = tmp_path / "event-schedules.json"
+    _write_schedule(f, [_startup_action(enabled=False)])
+    s = ActionScheduler(mock_agent, state_manager, f)
+    s.engine.execute_action = AsyncMock()
+
+    tasks = await s.start()
+    assert "loop_action" not in {t.get_name() for t in tasks}
+    assert "loop_action" not in {h.get_name() for h in s.startup_handles}
+    s.engine.execute_action.assert_not_awaited()
+    await s.stop()
+
+
+async def test_startup_action_never_ending_does_not_block_timers(mock_agent, state_manager, tmp_path):
+    f = tmp_path / "event-schedules.json"
+    _write_schedule(
+        f,
+        [
+            _startup_action(),
+            ActionDefinition(
+                name="timer",
+                trigger={"type": "interval", "every": "1h"},
+                prompt="Tick",
+            ),
+        ],
+    )
+    s = ActionScheduler(mock_agent, state_manager, f)
+
+    release = asyncio.Event()
+    calls = []
+
+    async def execute(action, event_context=None):
+        calls.append(action.name)
+        if action.is_startup:
+            await release.wait()
+            return _result(True)
+        return _result(True)
+
+    s.engine = MagicMock()
+    s.engine.execute_action = execute
+
+    await s.start()
+    await asyncio.sleep(0.05)
+    assert "timer" in calls
+    assert "loop_action" in calls
+    release.set()
+    startup = next(h for h in s.startup_handles if h.get_name() == "loop_action")
+    await asyncio.wait_for(startup, timeout=5)
+    await s.stop()
+
+
+async def test_startup_action_respawns_on_failure(mock_agent, state_manager, tmp_path):
+    f = tmp_path / "event-schedules.json"
+    action = _startup_action(respawn=True)
+    action.trigger["respawn_delay"] = 0.01
+    _write_schedule(f, [action])
+    s = ActionScheduler(mock_agent, state_manager, f)
+
+    async def fail_then_succeed(action, event_context=None):
+        if s.engine.execute_action.call_count >= 2:
+            return _result(True)
+        return _result(False)
+
+    s.engine.execute_action = AsyncMock(side_effect=fail_then_succeed)
+    tasks = await s.start()
+    await asyncio.wait_for(tasks[0], timeout=5)
+    assert s.engine.execute_action.await_count == 2
+    await s.stop()
+
+
+async def test_startup_action_failure_without_respawn_stays_down(mock_agent, state_manager, tmp_path):
+    f = tmp_path / "event-schedules.json"
+    _write_schedule(f, [_startup_action()])
+    s = ActionScheduler(mock_agent, state_manager, f)
+    s.engine.execute_action = AsyncMock(return_value=_result(False))
+
+    tasks = await s.start()
+    await asyncio.wait_for(tasks[0], timeout=5)
+    assert s.engine.execute_action.await_count == 1
+    await s.stop()
+
+
+async def test_reload_starts_new_and_cancels_disabled_startup_actions(mock_agent, state_manager, tmp_path):
+    f = tmp_path / "event-schedules.json"
+    _write_schedule(f, [_startup_action()])
+    s = ActionScheduler(mock_agent, state_manager, f)
+    s.engine.execute_action = AsyncMock(return_value=_result(True))
+
+    await s.start()
+    assert len(s.startup_handles) == 1
+
+    # disable the running one and add a new one
+    disabled = _startup_action()
+    disabled.enabled = False
+    added = _startup_action(name="second_loop")
+    _write_schedule(f, [disabled, added])
+    await s.reload()
+
+    names = {h.get_name() for h in s.startup_handles}
+    assert names == {"second_loop"}
+    for handle in s.startup_handles:
+        assert not handle.done()
+    await s.stop()

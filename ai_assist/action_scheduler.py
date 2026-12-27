@@ -38,6 +38,7 @@ class ActionScheduler:
 
         self.actions: list[ActionDefinition] = []
         self.timer_handles: list[asyncio.Task[None]] = []
+        self.startup_handles: list[asyncio.Task[None]] = []
         self.event_source_manager: EventSourceManager | None = None
         self.running = False
         self._debounce_tasks: dict[str, asyncio.Task[None]] = {}
@@ -77,6 +78,11 @@ class ActionScheduler:
                 self.timer_handles.append(handle)
                 tasks.append(handle)
                 logger.info("Scheduled action: %s (trigger: %s)", action.name, action.trigger_type)
+            elif action.is_startup:
+                handle = asyncio.create_task(self._run_startup_action(action), name=action.name)
+                self.startup_handles.append(handle)
+                tasks.append(handle)
+                logger.info("Started startup action: %s", action.name)
             elif action.is_event_based:
                 logger.info("Loaded event action: %s (trigger: %s)", action.name, action.trigger_type)
 
@@ -124,6 +130,27 @@ class ActionScheduler:
                 handle = asyncio.create_task(self._schedule_timer_action(action), name=action.name)
                 self.timer_handles.append(handle)
 
+        # Startup actions: keep the running ones that stay enabled, cancel the
+        # others, and start the ones this reload added or re-enabled.
+        enabled_startup = {a.name: a for a in self.actions if a.enabled and a.is_startup}
+        surviving_startup: list[asyncio.Task[None]] = []
+        cancelled_startup: list[asyncio.Task[None]] = []
+        for handle in self.startup_handles:
+            if handle.get_name() in enabled_startup:
+                surviving_startup.append(handle)
+            else:
+                cancelled_startup.append(handle)
+                handle.cancel()
+        if cancelled_startup:
+            await asyncio.gather(*cancelled_startup, return_exceptions=True)
+        self.startup_handles = list(surviving_startup)
+        running_startup = {h.get_name() for h in self.startup_handles}
+        for name, action in enabled_startup.items():
+            if name not in running_startup:
+                handle = asyncio.create_task(self._run_startup_action(action), name=name)
+                self.startup_handles.append(handle)
+                logger.info("Started startup action: %s", name)
+
         await self._start_event_sources()
         logger.info("Reloaded %d action(s)", len(self.actions))
 
@@ -135,6 +162,11 @@ class ActionScheduler:
         if self.timer_handles:
             await asyncio.gather(*self.timer_handles, return_exceptions=True)
         self.timer_handles.clear()
+        for handle in self.startup_handles:
+            handle.cancel()
+        if self.startup_handles:
+            await asyncio.gather(*self.startup_handles, return_exceptions=True)
+        self.startup_handles.clear()
 
     async def _start_event_sources(self) -> None:
         # Never leave a previous manager's listeners running (e.g. duplicate MQTT
@@ -331,6 +363,43 @@ class ActionScheduler:
             return result.success
         finally:
             self._executing.discard(action.name)
+
+    async def _run_startup_action(self, action: ActionDefinition) -> None:
+        """Run a startup action for the life of the service.
+
+        The action fires once when the scheduler starts; it is typically a
+        never-ending AWL event loop that just blocks inside execute_action. A
+        clean completion (an AWL ``control/exit`` event returns normally) ends
+        the run; with ``respawn: true`` an abnormal exit relaunches the action
+        after ``respawn_delay`` seconds (default 60).
+        """
+        respawn = bool(action.trigger.get("respawn", False))
+        try:
+            delay = float(action.trigger.get("respawn_delay", 60))
+        except TypeError, ValueError:
+            delay = 60.0
+        while self.running:
+            self._executing.add(action.name)
+            try:
+                logger.info("Running startup action %s...", action.name)
+                result = await self.engine.execute_action(action)
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.exception("Error in startup action '%s'", action.name)
+                result = None
+            finally:
+                self._executing.discard(action.name)
+            if result is not None and result.success:
+                logger.info("%s: startup action completed cleanly", action.name)
+                break
+            if not self.running:
+                break
+            if not respawn:
+                logger.warning("%s: startup action ended without respawn", action.name)
+                break
+            logger.warning("%s: startup action failed; respawning in %.0fs", action.name, delay)
+            await asyncio.sleep(delay)
 
     def _finish_once(self, action: ActionDefinition, success: bool) -> None:
         """Move a one-time action that just ran from the schedule file to the archive.

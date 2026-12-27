@@ -1,4 +1,5 @@
 import asyncio
+import json
 from pathlib import Path
 
 import pytest
@@ -211,3 +212,30 @@ async def test_unknown_control_and_purge(tmp_path: Path) -> None:
     confirm.return_value = True
     await tools.execute_tool("events_purge", args)
     assert len(list((queue.directory("ci") / "inbox").iterdir())) == 1
+
+
+def test_coalesce(tmp_path: Path) -> None:
+    queue = EventInbox(tmp_path)
+    base = queue.directory("ci")
+    queue.publish("ci", {"dedupe_key": "d1"}, coalesce_key="repo#1")
+    queue.publish("ci", {"dedupe_key": "d2"}, coalesce_key="repo#1")
+    queue.publish("ci", {"dedupe_key": "d3"}, coalesce_key="repo#2")
+    pending = [json.loads(p.read_text()) for p in sorted((base / "inbox").glob("*.json"))]
+    # latest-wins: the superseded repo#1 event is gone, the others stay
+    assert [e["dedupe_key"] for e in pending] == ["d2", "d3"]
+    assert [e["coalesce_key"] for e in pending] == ["repo#1", "repo#2"]
+
+
+def test_coalesce_ignores_processing_and_keyless(tmp_path: Path) -> None:
+    queue = EventInbox(tmp_path)
+    base = queue.directory("ci")
+    queue.publish("ci", {"n": 1}, coalesce_key="repo#1")
+    # claim the pending event, then publish a same-keyed successor
+    item = queue.claim(base)
+    assert item and item["n"] == 1
+    queue.publish("ci", {"n": 2}, coalesce_key="repo#1")
+    # a plain event without a coalesce key is never removed
+    queue.publish("ci", {"n": 3})
+    inbox = [json.loads(p.read_text())["n"] for p in sorted((base / "inbox").glob("*.json"))]
+    assert inbox == [2, 3]
+    assert len(list((base / "processing").glob("*.json"))) == 1
