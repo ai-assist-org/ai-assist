@@ -14,6 +14,7 @@ the next start.
 import hashlib
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -31,6 +32,8 @@ STATE_RELATIVE_PATH = "sandbox/.ai-assist/stack.json"
 INIT_RELATIVE_PATH = "init.json"
 POLICY_RELATIVE_PATH = "egress/policy/policy.json"
 STACK_IMAGE_PREFIX = "ai-assist-stack"
+# operator-owned sidecar services, re-read at every compose render
+EXTRA_SERVICES_RELATIVE_PATH = "extra-services.yaml"
 
 RESERVED_SERVICE_NAMES = {"ai-assist", "dci-mcp-server", "litellm", "egress-proxy"}
 RESERVED_SERVICE_ENV_KEYS = {
@@ -315,6 +318,60 @@ def _reconcile_egress(instance: Path, rendered: RenderedStack) -> None:
                 print(f"Warning: egress destination {entry['host']} unavailable: {entry['reason']}", file=sys.stderr)
 
 
+def load_extra_services(instance: Path) -> dict[str, dict] | None:
+    """Load the operator-owned sidecar services of an instance.
+
+    ``extra-services.yaml`` next to compose.yaml declares containers that
+    are not part of the agent's own workspace (an event-stream sidecar, a
+    mirror, ...) but belong to the instance: they must start and stop with
+    it and share its egress chain. The file is re-read at every compose
+    render, so the services survive the regeneration that dev stacks
+    apply. Like stack services they join mcp-net, so they are
+    egress-wrapped (per-service guard, proxy environment, CA) when the
+    egress-proxy feature is on.
+
+    Return None when the file does not exist. Fail loudly on a malformed
+    file, a reserved or invalid name, a missing image, or an environment
+    key the egress wrapping owns.
+    """
+    path = instance / EXTRA_SERVICES_RELATIVE_PATH
+    if not path.is_file():
+        return None
+    try:
+        data = yaml.safe_load(path.read_text())
+    except yaml.YAMLError as exc:
+        raise SystemExit(f"Sandbox cannot start: {path}: invalid YAML: {exc}") from exc
+    if data is None:
+        return {}
+    if not isinstance(data, dict) or not isinstance(data.get("services"), dict):
+        raise SystemExit(f"Sandbox cannot start: {path}: expected a top-level 'services' mapping")
+    services: dict[str, dict] = {}
+    for name, service in data["services"].items():
+        if (
+            not isinstance(name, str)
+            or not re.fullmatch(r"[a-z0-9][a-z0-9_.-]*", name)
+            or name in RESERVED_SERVICE_NAMES
+            or name.endswith("-network")
+        ):
+            raise SystemExit(f"Sandbox cannot start: extra service name {name!r} is reserved or invalid")
+        if not isinstance(service, dict) or not isinstance(service.get("image"), str) or not service["image"]:
+            raise SystemExit(f"Sandbox cannot start: extra service {name!r} requires an image")
+        environment = service.get("environment", {}) or {}
+        if not isinstance(environment, dict):
+            raise SystemExit(f"Sandbox cannot start: extra service {name!r} environment must be a mapping")
+        for key in environment:
+            if key in RESERVED_SERVICE_ENV_KEYS:
+                raise SystemExit(
+                    f"Sandbox cannot start: extra service {name!r} env {key!r} is reserved for the egress wrapping"
+                )
+        entry = dict(service)
+        entry["environment"] = dict(environment)
+        entry.setdefault("restart", "unless-stopped")
+        entry["networks"] = ["mcp-net"]
+        services[name] = entry
+    return services
+
+
 def apply_stacks(instance: Path) -> None:
     """Re-render compose.yaml from the init parameters and the workspace manifests.
 
@@ -337,7 +394,8 @@ def apply_stacks(instance: Path) -> None:
         )
     state_file = instance / STATE_RELATIVE_PATH
     stacks = load_stacks(instance / "sandbox")
-    if not stacks and not state_file.is_file():
+    extra_services = load_extra_services(instance)
+    if not stacks and not state_file.is_file() and extra_services is None:
         return
     if not init_file.is_file():
         raise SystemExit(
@@ -360,6 +418,7 @@ def apply_stacks(instance: Path) -> None:
         timezone=init["timezone"],
         egress_hosts=init["egress_hosts"] or None,
         stack=rendered or None,
+        extra_services=extra_services,
     )
     if init.get("egress_subnet"):
         from .sandbox_egress import configure_egress_subnet

@@ -640,6 +640,43 @@ ai-assist /sandbox delete coding-agent
 # Re-run the init commands from steps 4-6 with the new policy.
 ```
 
+### Extra services
+
+Operator-owned sidecar containers — an event-stream feeder, a mirror, anything
+that must share the instance's lifecycle without being part of the agent's
+workspace — are declared in `extra-services.yaml` next to `compose.yaml`:
+
+```yaml
+services:
+  github-stream:
+    image: coding-agent-github-stream:latest
+    environment:
+      DCI_CS_URL: ${DCI_CS_URL}
+      DCI_CLIENT_ID: ${DCI_CLIENT_ID}
+      DCI_API_SECRET: ${DCI_API_SECRET}
+    volumes:
+      - ./sandbox/.ai-assist/events:/events-config/events:rw,z
+```
+
+The file is re-read at **every** compose render, so the services survive the
+regeneration that dev stacks apply at each start — never edit them into
+`compose.yaml` directly. Like stack services they join `mcp-net` and are
+egress-wrapped when the egress proxy feature is on: each gets a per-service
+network guard, the proxy environment (mirrored `HTTPS_PROXY`, the instance CA)
+and a static address on the internal subnet. `environment` entries referencing
+`.env` keys (`${DCI_CS_URL}` above) are substituted by the launcher like any
+other service's.
+
+Names must not collide with the sandbox's own services or end in `-network`;
+environment keys the egress wrapping owns (`HTTPS_PROXY`, `TZ`, ...) are
+rejected loudly. `restart` defaults to `unless-stopped`. Invalid files stop
+the sandbox start with `Sandbox cannot start: ...`.
+
+```bash
+# apply a change without waiting for the next start
+ai-assist /sandbox service restart coding-agent
+```
+
 ## 11. Troubleshooting
 
 | Symptom | Likely cause and fix |
