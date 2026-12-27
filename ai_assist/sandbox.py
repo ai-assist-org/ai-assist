@@ -24,7 +24,7 @@ from .sandbox_egress import (
     refresh_destinations,
     write_proxy,
 )
-from .sandbox_stack import apply_stacks, record_stack_status
+from .sandbox_stack import RESERVED_SERVICE_NAMES, apply_stacks, record_stack_status
 from .stack_manifest import RenderedStack
 
 logger = logging.getLogger(__name__)
@@ -107,12 +107,29 @@ DCI_DOWNLOADS_PATH = "/tmp/dci"  # nosec B108 - inside the containers, bind-moun
 DCI_DOWNLOADS_VOLUME = f"./sandbox/{DCI_DOWNLOADS_DIR}:{DCI_DOWNLOADS_PATH}:rw,z"
 
 
+def _merge_extra_services(services: dict, extra_services: dict[str, dict] | None) -> None:
+    """Merge the operator-owned sidecars of extra-services.yaml into the compose.
+
+    They join after the stack services: same mcp-net network, so the egress
+    wrapping below gives each one a per-service guard and the proxy
+    environment when the egress proxy feature is on.
+    """
+    if not extra_services:
+        return
+    for name, service in extra_services.items():
+        if name in services or name in RESERVED_SERVICE_NAMES or name.endswith("-network"):
+            raise ValueError(f"extra service {name!r} collides with a sandbox or stack service")
+        service.setdefault("networks", ["mcp-net"])
+        services[name] = service
+
+
 def _build_compose(
     features: set[str],
     image: str = DEFAULT_IMAGE,
     timezone: str | None = None,
     egress_hosts: list[str] | None = None,
     stack: RenderedStack | None = None,
+    extra_services: dict[str, dict] | None = None,
 ) -> dict:
     """Build compose dict with only the requested features.
 
@@ -124,6 +141,10 @@ def _build_compose(
     into the compose: its services join this network like the MCP sidecars —
     and are egress-guarded the same way when that feature is on — while its
     environment is exported to the ai-assist container.
+
+    ``extra_services`` are the operator-owned sidecars of
+    ``extra-services.yaml``: they merge after the stack services and get the
+    same egress wrapping.
     """
     if "litellm" in features:
         raise ValueError("LiteLLM was removed. Create a new instance with native provider settings.")
@@ -227,6 +248,7 @@ def _build_compose(
     services: dict = {"ai-assist": ai_assist_service}
     if stack:
         services.update(stack.services)
+    _merge_extra_services(services, extra_services)
 
     if "dci" in features:
         ai_assist_service.setdefault("depends_on", {})["dci-mcp-server"] = {"condition": "service_healthy"}

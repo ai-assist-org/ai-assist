@@ -847,3 +847,104 @@ class TestStackDestinationsValidation:
             _validate_stack_destinations({"pypi.org": "nope"})
         with pytest.raises(ValueError, match="mapping"):
             _validate_stack_destinations(["pypi.org"])
+
+
+class TestExtraServices:
+    """Operator-owned sidecars from extra-services.yaml."""
+
+    def _instance(self, tmp_path: Path) -> Path:
+        instance = tmp_path / "inst"
+        instance.mkdir()
+        compose = _build_compose(set())
+        (instance / "compose.yaml").write_text(yaml.dump(compose, default_flow_style=False, sort_keys=False))
+        (instance / "init.json").write_text(
+            json.dumps(
+                {
+                    "features": [],
+                    "image": DEFAULT_IMAGE,
+                    "timezone": None,
+                    "egress_hosts": None,
+                    "egress_subnet": None,
+                    "egress_upstream_subnet": None,
+                }
+            )
+        )
+        return instance
+
+    def test_absent_file_loads_none(self, tmp_path: Path) -> None:
+        from ai_assist.sandbox_stack import load_extra_services
+
+        assert load_extra_services(self._instance(tmp_path)) is None
+
+    def test_loads_with_defaults(self, tmp_path: Path) -> None:
+        from ai_assist.sandbox_stack import load_extra_services
+
+        instance = self._instance(tmp_path)
+        (instance / "extra-services.yaml").write_text(
+            "services:\n"
+            "  github-stream:\n"
+            "    image: sidecar:latest\n"
+            "    environment:\n"
+            "      DCI_CS_URL: https://api.distributed-ci.io\n"
+        )
+        services = load_extra_services(instance)
+        assert services is not None
+        service = services["github-stream"]
+        assert service["image"] == "sidecar:latest"
+        assert service["restart"] == "unless-stopped"
+        assert service["networks"] == ["mcp-net"]
+        assert service["environment"]["DCI_CS_URL"] == "https://api.distributed-ci.io"
+
+    def test_rejects_missing_image(self, tmp_path: Path) -> None:
+        from ai_assist.sandbox_stack import load_extra_services
+
+        instance = self._instance(tmp_path)
+        (instance / "extra-services.yaml").write_text("services:\n  sidecar: {}\n")
+        with pytest.raises(SystemExit, match="image"):
+            load_extra_services(instance)
+
+    def test_rejects_reserved_name_and_env(self, tmp_path: Path) -> None:
+        from ai_assist.sandbox_stack import load_extra_services
+
+        instance = self._instance(tmp_path)
+        (instance / "extra-services.yaml").write_text("services:\n  egress-proxy:\n    image: sidecar:latest\n")
+        with pytest.raises(SystemExit, match="reserved"):
+            load_extra_services(instance)
+        (instance / "extra-services.yaml").write_text(
+            "services:\n  sidecar:\n    image: sidecar:latest\n    environment:\n      HTTPS_PROXY: http://x\n"
+        )
+        with pytest.raises(SystemExit, match="HTTPS_PROXY"):
+            load_extra_services(instance)
+
+    def test_apply_stacks_renders_and_keeps_extra_services(self, tmp_path: Path) -> None:
+        instance = self._instance(tmp_path)
+        (instance / "extra-services.yaml").write_text(
+            "services:\n"
+            "  github-stream:\n"
+            "    image: sidecar:latest\n"
+            "    environment:\n"
+            "      DCI_CS_URL: https://api.distributed-ci.io\n"
+        )
+        apply_stacks(instance)
+        services = yaml.safe_load((instance / "compose.yaml").read_text())["services"]
+        assert services["github-stream"]["image"] == "sidecar:latest"
+        # a second render (a restart) keeps them
+        apply_stacks(instance)
+        services = yaml.safe_load((instance / "compose.yaml").read_text())["services"]
+        assert "github-stream" in services
+
+    def test_extra_services_are_egress_wrapped(self) -> None:
+        compose = _build_compose(
+            {"egress-proxy"},
+            egress_hosts=["api.distributed-ci.io:base"],
+            extra_services={"github-stream": {"image": "sidecar:latest", "environment": {"DCI_CS_URL": "https://x"}}},
+        )
+        service = compose["services"]["github-stream"]
+        assert service["network_mode"] == "service:github-stream-network"
+        assert service["environment"]["HTTPS_PROXY"] == "http://egress-proxy:8080"
+        guard = compose["services"]["github-stream-network"]
+        assert guard["environment"]["WORKLOAD"] == "github-stream"
+
+    def test_colliding_extra_service_fails_loudly(self) -> None:
+        with pytest.raises(ValueError, match="collides"):
+            _build_compose(set(), extra_services={"ai-assist": {"image": "sidecar:latest"}})
