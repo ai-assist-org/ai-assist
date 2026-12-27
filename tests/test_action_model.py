@@ -78,6 +78,17 @@ class TestActionDefinition:
         assert action.trigger_type == "interval_range"
         assert action.is_time_based is True
 
+    def test_construction_startup(self):
+        action = _make_action(trigger={"type": "startup"})
+        assert action.trigger_type == "startup"
+        assert action.is_startup is True
+        assert action.is_time_based is False
+        assert action.is_event_based is False
+
+    def test_construction_startup_respawn(self):
+        action = _make_action(trigger={"type": "startup", "respawn": True, "respawn_delay": 30})
+        assert action.is_startup is True
+
     def test_default_values(self):
         action = _make_action()
         assert action.enabled is True
@@ -132,6 +143,20 @@ class TestActionDefinition:
     def test_validate_once(self):
         action = _make_action(trigger={"type": "once", "at": "2026-05-07T14:00:00"})
         action.validate_definition()
+
+    def test_validate_startup(self):
+        action = _make_action(trigger={"type": "startup", "respawn": True, "respawn_delay": 5})
+        action.validate_definition()
+
+    def test_validate_startup_bad_respawn(self):
+        action = _make_action(trigger={"type": "startup", "respawn": "yes"})
+        with pytest.raises(ValueError, match="respawn"):
+            action.validate_definition()
+
+    def test_validate_startup_bad_respawn_delay(self):
+        action = _make_action(trigger={"type": "startup", "respawn_delay": 0})
+        with pytest.raises(ValueError, match="respawn_delay"):
+            action.validate_definition()
 
     def test_validate_missing_name(self):
         with pytest.raises(ValueError, match="name"):

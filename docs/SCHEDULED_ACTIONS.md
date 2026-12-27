@@ -46,6 +46,32 @@ The agent decides the best execution strategy:
 - Results sent to notification channels and/or saved as report
 - Example: "Check failed jobs in 30 minutes and notify me" → Agent queries, notifies with results
 
+## Startup Actions
+
+A `startup` trigger runs when the scheduler starts — typically a never-ending
+AWL event loop that consumes an inbox channel for the whole life of the service:
+
+```json
+{
+  "name": "review-loop",
+  "trigger": {"type": "startup", "respawn": true},
+  "prompt": "/workspace/workspace/tpci-ai-helpers/awl/review-events.awl",
+  "prompt_arguments": {"awl_dir": "/workspace/workspace/tpci-ai-helpers/awl"}
+}
+```
+
+- The action fires once at scheduler start and again after a hot reload only
+  when it was added or re-enabled; one instance runs at a time (the AWL script
+  lock is a second guard).
+- A never-ending script is the intended steady state: it just blocks inside
+  its action while scheduled actions keep firing.
+- A clean exit — an AWL `{"type":"control","action":"exit"}` event returns
+  normally — ends the run and it stays down until the next scheduler start.
+- With `"respawn": true` an abnormal exit relaunches the action after
+  `respawn_delay` seconds (default 60).
+- Disabling or removing the action takes effect on the next hot reload: the
+  running task is cancelled.
+
 ## Managing Actions
 
 **View scheduled actions:**

@@ -35,9 +35,11 @@ class EventInbox:
                 path.mkdir(parents=True, exist_ok=True)
         return base
 
-    def publish(self, channel: str, event: dict[str, Any]) -> str:
+    def publish(self, channel: str, event: dict[str, Any], coalesce_key: str | None = None) -> str:
         if not isinstance(event, dict) or "event_id" in event:
             raise ValueError("Expected an event object without reserved event_id")
+        if coalesce_key is not None:
+            event = dict(event, coalesce_key=str(coalesce_key))
         folder = self.directory(channel) / "inbox"
         uid = uuid4().hex
         tmp = folder / f".tmp-{uid}.json"
@@ -46,12 +48,24 @@ class EventInbox:
             stream.write(data)
             stream.flush()
             os.fsync(stream.fileno())
-        tmp.rename(folder / f"{time.time_ns()}_{uid}.json")
+        target = folder / f"{time.time_ns()}_{uid}.json"
+        tmp.rename(target)
         fd = os.open(folder, os.O_RDONLY)
         try:
             os.fsync(fd)
         finally:
             os.close(fd)
+        if coalesce_key is not None:
+            # Latest-wins: drop same-keyed events still pending in the inbox.
+            # The new event lands first, so a crash can only leave a duplicate
+            # to process (at-least-once), never a lost event. Events already
+            # claimed into processing/ are never touched.
+            for path in sorted(folder.glob("[0-9]*.json")):
+                with suppress(FileNotFoundError):
+                    if path == target:
+                        continue
+                    if json.loads(path.read_text()).get("coalesce_key") == coalesce_key:
+                        path.unlink()
         return uid
 
     def finish(self, event_id: str, retry: bool | None = None) -> None:

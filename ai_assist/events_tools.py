@@ -8,7 +8,10 @@ from .audit import record_authorization_event
 from .event_inbox import EventInbox
 
 _FIELDS = {
-    "publish": ("Publish a JSON event", "channel event"),
+    "publish": (
+        "Publish a JSON event. With coalesce_key, same-keyed pending events are replaced by this one.",
+        "channel event coalesce_key?",
+    ),
     "consume": (
         "Claim one event, waiting indefinitely by default. Ack or nack its event_id.",
         "channel timeout_seconds?",
@@ -19,7 +22,14 @@ _FIELDS = {
     "peek": ("Preview pending events without claiming", "channel limit?"),
     "purge": ("Preview removal, or request approval with confirm=true", "channel state confirm?"),
 }
-_TYPES = {"event": "object", "retry": "boolean", "timeout_seconds": "number", "limit": "integer", "confirm": "boolean"}
+_TYPES = {
+    "event": "object",
+    "retry": "boolean",
+    "timeout_seconds": "number",
+    "limit": "integer",
+    "confirm": "boolean",
+    "coalesce_key": "string",
+}
 
 
 class EventsTools:
@@ -69,7 +79,10 @@ class EventsTools:
     def _run(self, action: str, args: dict[str, Any]) -> Any:
         queue = self.queue
         if action == "publish":
-            return {"id": queue.publish(args["channel"], args["event"])}
+            kwargs: dict[str, Any] = {}
+            if args.get("coalesce_key") is not None:
+                kwargs["coalesce_key"] = args["coalesce_key"]
+            return {"id": queue.publish(args["channel"], args["event"], **kwargs)}
         if action in ("ack", "nack"):
             queue.finish(args["event_id"], args["retry"] if action == "nack" else None)
             return {"status": "ok"}
