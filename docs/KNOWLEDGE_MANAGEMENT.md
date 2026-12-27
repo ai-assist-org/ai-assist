@@ -160,12 +160,18 @@ Two reasons:
 
 ### Future Knowledge
 
-The agent can store facts that will become true in the future:
+The agent can store facts that will become true in the future, optionally
+for a bounded window:
 
 ```
-You: I'll be at a conference in Berlin on July 10
-Agent: [Calls internal__save_knowledge(..., valid_from="2026-07-10")]
+You: I'll be at a conference in Berlin July 10-12
+Agent: [Calls internal__save_knowledge(..., valid_from="2026-07-10", valid_to="2026-07-12")]
 ```
+
+Once the `valid_to` date passes, the entry automatically stops appearing in
+current searches and system prompt injection — no need to expire it manually.
+It remains queryable through temporal snapshots (`internal__kg_snapshot` with
+`mode="valid_at"`).
 
 Future-dated knowledge is excluded from normal searches and system prompt injection by default — it only surfaces when its `valid_from` date arrives. The agent can explicitly query future entries:
 

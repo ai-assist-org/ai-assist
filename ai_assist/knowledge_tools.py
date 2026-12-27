@@ -104,6 +104,10 @@ Returns:
                             "type": "string",
                             "description": "ISO datetime when this becomes true (e.g. '2026-07-10'). Defaults to now. Use a future date for planned events.",
                         },
+                        "valid_to": {
+                            "type": "string",
+                            "description": "ISO datetime when this stops being true (e.g. '2026-07-12'). Use for bounded facts like trips, events or temporary states. Defaults to null (valid indefinitely).",
+                        },
                     },
                     "required": ["entity_type", "key", "content"],
                 },
@@ -128,7 +132,9 @@ Args:
     limit: Max results (default: 10)
 
 Returns:
-    JSON list of matching knowledge entries
+    JSON list of matching knowledge entries (each entry includes valid_from
+    and valid_to: when the fact becomes/stops being true; valid_to is null
+    while still valid)
 
 Example:
     # Before suggesting a test framework:
@@ -299,6 +305,7 @@ Returns:
                 tags=arguments.get("tags", []),
                 confidence=arguments.get("confidence", 1.0),
                 valid_from=arguments.get("valid_from"),
+                valid_to=arguments.get("valid_to"),
             )
         elif tool_name == "search_knowledge":
             return await self.search_knowledge(
@@ -338,9 +345,15 @@ Returns:
         tags: list[str] | None = None,
         confidence: float = 1.0,
         valid_from: str | None = None,
+        *,
+        valid_to: str | None = None,
     ) -> str:
         """Save a piece of knowledge to the graph"""
         valid_from_dt = datetime.fromisoformat(valid_from) if valid_from else None
+        valid_to_dt = datetime.fromisoformat(valid_to) if valid_to else None
+
+        if valid_from_dt and valid_to_dt and valid_to_dt <= valid_from_dt:
+            return f"Error: valid_to ({valid_to}) must be after valid_from ({valid_from}); " "nothing was saved."
 
         metadata = {
             "tags": tags or [],
@@ -355,9 +368,15 @@ Returns:
             metadata=metadata,
             confidence=confidence,
             valid_from=valid_from_dt,
+            valid_to=valid_to_dt,
         )
 
-        suffix = f" (valid from {valid_from})" if valid_from else ""
+        parts = []
+        if valid_from:
+            parts.append(f"valid from {valid_from}")
+        if valid_to:
+            parts.append(f"valid until {valid_to}")
+        suffix = f" ({', '.join(parts)})" if parts else ""
         return f"✓ Saved {entity_type}: {key} (ID: {entity_id}){suffix}"
 
     async def search_knowledge(
@@ -414,6 +433,8 @@ Returns:
                         "content": r["content"],
                         "tags": r["metadata"].get("tags", []),
                         "confidence": r["metadata"].get("confidence", 1.0),
+                        "valid_from": r.get("valid_from"),
+                        "valid_to": r.get("valid_to"),
                         "learned_at": r["learned_at"],
                     }
                     for r in results
