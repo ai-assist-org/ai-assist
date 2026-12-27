@@ -75,22 +75,17 @@ class Origin(BaseHTTPRequestHandler):
             self.send_header("Content-Type", "application/octet-stream")
         elif path == "/v1/chat/completions":
             self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            body = json.dumps(
-                {
-                    "id": "fixture",
-                    "object": "chat.completion",
-                    "model": "gpt-4o-mini",
-                    "created": 1,
-                    "choices": [
-                        {
-                            "index": 0,
-                            "finish_reason": "stop",
-                            "message": {"role": "assistant", "content": "fixture reply"},
-                        }
-                    ],
-                }
-            ).encode()
+            self.send_header("Content-Type", "text/event-stream")
+            chunk = {
+                "id": "fixture",
+                "object": "chat.completion.chunk",
+                "created": 1,
+                "model": "fixture",
+                "choices": [
+                    {"index": 0, "finish_reason": "stop", "delta": {"role": "assistant", "content": "fixture reply"}}
+                ],
+            }
+            body = ("data: " + json.dumps(chunk) + "\n\ndata: [DONE]\n\n").encode()
         else:
             self.send_response(200)
         if path == "/events":

@@ -32,7 +32,7 @@ class Guard:
             self.github_policy = github_request_allowed
         self.required_sources = config.get("required_sources", {})
         if not isinstance(self.required_sources, dict) or any(
-            source not in ("dci-mcp-server", "litellm") for source in self.required_sources.values()
+            source != "dci-mcp-server" for source in self.required_sources.values()
         ):
             raise ValueError("Invalid required sidecar")
         if any(entry["profile"] not in PROFILES or not entry["addresses"] for entry in self.policy.values()):
@@ -41,7 +41,7 @@ class Guard:
         self.ready = set()
 
     def source(self, client):
-        for sidecar in ("dci-mcp-server", "litellm"):
+        for sidecar in ("dci-mcp-server",):
             try:
                 if client.peername[0] in socket.gethostbyname_ex(sidecar)[2]:
                     return sidecar

@@ -40,6 +40,24 @@ doesn't prove which explanation is correct, but a report that diverges from
 everyone else — especially when the majority cites harder evidence — is
 worth a manual look before trusting it.
 
+## Results for 27 December 2026
+
+Each model ran once on the default job. Claude Haiku 4.5 scored each
+report against the seven criteria above. Tokens include cached input
+across all turns.
+
+| Model | Effort | Score | Time | Tool calls | Total tokens |
+|---|---|---:|---:|---:|---:|
+| Muse Spark Open 816B A42B NVFP4 | Low | 13/14 | 73.4 s | 14 | 1,159,465 |
+| Inkling 2 Small | Low | 13/14 | 84.4 s | 16 | 2,115,398 |
+| GLM 5.3 | High | 14/14 | 484.6 s | 73 | 9,092,056 |
+
+Muse Spark finished fastest and used the fewest tokens. Both Muse Spark
+and Inkling lost one point for their use of must-gather diagnostics.
+The reports disagreed on the root cause. The consensus judge found the
+strongest direct evidence in GLM's report. This single run used different
+reasoning efforts and does not establish a general ranking.
+
 ## Prerequisites
 
 - Your `mcp_servers.yaml` (default: `get_config_dir()/mcp_servers.yaml`,
@@ -49,9 +67,8 @@ worth a manual look before trusting it.
   `~/.aut2/mcp_servers.yaml` on this machine — pass `--server-name` (default
   `dci`) and `--mcp-servers-file` to match whichever config you're using.
 - Credentials for whichever models you select in `models.yaml`:
-  - `ENMAAS_API_KEY` in your shell for the `enmaas-*` models.
-  - A running [`litellm-proxy/`](../../litellm-proxy/) instance and
-    `LITELLM_MASTER_KEY` for `openai-gpt-5`.
+  - For each gateway model, export the credential variable referenced by its `env` entry.
+  - `OPENAI_API_KEY` for `openai-gpt-5`.
 - A working default Anthropic credential (`ANTHROPIC_API_KEY` or Vertex ADC)
   in your ambient shell env — used only to judge reports, independent of the
   models under test (avoids self-bias and avoids pulling the judge through a
@@ -66,7 +83,7 @@ uv run python run_comparison.py -v
 # Specific models and job
 uv run python run_comparison.py \
   --job-id d47dd2ec-253e-4fe6-838c-952966b2bdff \
-  --models enmaas-opus-5-5,enmaas-sonnet-5-5,openai-gpt-5 -v
+  --models vertex-opus-4-8,openai-gpt-5 -v
 ```
 
 Results land in `results/<job_id>/<timestamp>/`: one subdirectory per model
@@ -75,7 +92,7 @@ scores) plus a top-level `comparison.md` summary table.
 
 ## Reasoning effort is part of the model configuration
 
-Every `enmaas-*` open-weight entry is pinned to an explicit effort level and
+Every open-weight entry is pinned to an explicit effort level and
 named `<model>-<low|high|max>` (`AI_ASSIST_EFFORT` in its `env`). There is no
 unpinned row on purpose: the provider's default is model-specific (DeepSeek's
 chat template defaults to `high`, Inkling's card numbers are published at
@@ -85,20 +102,12 @@ model gains 3–7 points from low to max and the ranking can flip: Inkling 2
 Small scores 15.6% at low (below DeepSeek's 17.3%) but 22.6% at max (above
 DeepSeek's 20.2%).
 
-The EnMaaS gateway honours `output_config.effort` end to end: `low`, `high`
-and `max` return 200 on all four open-weight models, and an invalid level is
-rejected by vLLM with a `literal_error` on `body.output_config.effort`, so the
-parameter is not silently dropped.
-
-```bash
-# Effort ladder for one model
-uv run python run_comparison.py --models \
-  enmaas-deepseek-v4-1-flash-low,enmaas-deepseek-v4-1-flash-high,enmaas-deepseek-v4-1-flash-max -v
-```
+To compare effort levels, pass the comma-separated names of the low, high
+and max entries from `models.yaml` to `--models`.
 
 ## Findings: effort ladder on job `d47dd2ec` (2026-12-08)
 
-Four EnMaaS open-weight candidates × `low`/`high`/`max` on one job, judged by
+Four open-weight candidates × `low`/`high`/`max` on one job, judged by
 `claude-haiku-4-5`. `avg` is the 7-criterion mean; "root cause" is the
 consensus check's verdict against the registry-tag-expiry explanation nine
 runs independently reached.

@@ -53,6 +53,12 @@ def setup_mlflow(config) -> bool:
         logger.exception("Failed to initialize MLflow tracing")
         return False
 
+    if hasattr(mlflow, "openai"):
+        try:
+            mlflow.openai.autolog()
+        except Exception:
+            logger.exception("OpenAI tracing unavailable")
+
     _mlflow = mlflow
     _enabled = True
     logger.info(

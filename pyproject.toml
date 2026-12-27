@@ -8,6 +8,7 @@ dependencies = [
     "watchdog>=7.1.1",
     "mcp-agent>=0.2.6",
     "mcp>=2.3.0",
+    "openai>=3.76.1",
     "anthropic[vertex]>=2.22.0",
     "schedule>=1.2.2",
     "python-dotenv>=1.2.4",
@@ -17,6 +18,8 @@ dependencies = [
     "prompt-toolkit>=3.0.53",
     "rich>=15.0.0",
     "fastembed>=0.10.0",
+    # CVE-2026-137940: use the upstream fix until a patched Pillow release is available.
+    "pillow @ git+https://github.com/python-pillow/Pillow.git@f1d7ae17507a9131ee5f7599dd045a6ef4d40e08",
     "sqlite-vec>=0.1.9",
     "markdownify>=1.2.4",
     "ddgs>=9.16.1",

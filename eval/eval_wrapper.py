@@ -117,7 +117,8 @@ async def run(workspace: Path, output_dir: Path, model: str, timeout: int):
         if not cassette_path.exists():
             print(f"ERROR: replay mode but no cassette at {cassette_path}", file=sys.stderr)
             sys.exit(1)
-        agent.anthropic = FakeAnthropicClient(load_cassette(cassette_path))  # type: ignore[assignment]
+        agent.anthropic = FakeAnthropicClient(load_cassette(cassette_path))
+        agent._chat_provider = agent.anthropic
 
         # Replay must NOT execute tools. In replay the next assistant turn always
         # comes from the cassette, so tool *outputs* are irrelevant; executing
@@ -139,8 +140,13 @@ async def run(workspace: Path, output_dir: Path, model: str, timeout: int):
 
         agent._execute_tool = _replay_execute_tool  # type: ignore[method-assign]
     elif mode == "record":
-        recorder = RecordingClient(agent.anthropic)
-        agent.anthropic = recorder  # type: ignore[assignment]
+        from ai_assist.providers import client_for
+
+        recorder = RecordingClient(client_for(agent))
+        if config.provider == "openai":
+            agent._chat_provider = recorder
+        else:
+            agent.anthropic = recorder
 
     # Build messages: optional history + current prompt
     history = input_data.get("history", [])

@@ -1,14 +1,14 @@
 # Getting Started
 
-`ai-assist` integrates with LLMs via the Anthropic Messages API, MCP (Model
-Context Protocol) servers, Agent Skills, and a temporal knowledge graph to
-provide intelligent monitoring, querying, and workflow automation.
+Choose Anthropic Messages (the default) or OpenAI Chat Completions to
+use ai-assist with MCP servers, Agent Skills, and the knowledge graph.
 
 ## Prerequisites
 
 - **Python 3.14+**
 - **[uv](https://docs.astral.sh/uv/getting-started/installation/)** for
   dependency management
+- Git, a C compiler, Python headers, and JPEG and zlib development libraries for Pillow
 - One authentication method (see [below](#configure-authentication))
 
 ## Install
@@ -29,8 +29,10 @@ uv sync
 
 ## Configure authentication
 
-Copy the example environment file and fill in credentials for **one** of the
-methods below:
+For a new installation, copy the example below. If you already have a
+`.env`, edit it in place. Replace the existing model setting and keep
+one value per variable. For separate instances, set `AI_ASSIST_PROVIDER`
+explicitly in each instance’s `.env` to avoid inheriting a project setting.
 
 ```bash
 cp .env.example .env   # then edit .env
@@ -47,18 +49,18 @@ cp .env.example .env   # then edit .env
 
     Full walkthrough: see `VERTEX_AI_SETUP.md` in the repository.
 
-=== "Direct API"
+=== "Anthropic API"
 
-    Personal use with a free tier from Anthropic.
+    Use your Anthropic API key.
 
     ```bash
     export ANTHROPIC_API_KEY='sk-ant-...'  # from console.anthropic.com
     ```
 
-=== "Custom endpoint"
+=== "Anthropic-compatible"
 
     OpenRouter or a self-hosted, Anthropic-Messages-compatible endpoint. This
-    takes precedence over the other methods.
+    takes precedence over other Anthropic authentication methods.
 
     ```bash
     # OpenRouter
@@ -66,6 +68,65 @@ cp .env.example .env   # then edit .env
     export AI_ASSIST_API_KEY='sk-or-...'
     export AI_ASSIST_MODEL='anthropic/claude-sonnet-4.6'
     ```
+
+=== "OpenAI"
+
+    Set these values in `.env`. Leave `OPENAI_BASE_URL` unset for the
+    public OpenAI API.
+
+    ```dotenv
+    AI_ASSIST_PROVIDER=openai
+    AI_ASSIST_MODEL=gpt-4o-mini:no
+    OPENAI_API_KEY=your-openai-key
+    ```
+
+=== "OpenAI-compatible"
+
+    Use the model ID and key issued by your gateway. Set the API root,
+    including `/v1` if required. The client appends `/chat/completions`.
+
+    ```dotenv
+    AI_ASSIST_PROVIDER=openai
+    AI_ASSIST_MODEL=your-model-id:no
+    OPENAI_BASE_URL=https://gateway.example.com/v1
+    OPENAI_API_KEY=your-gateway-key
+    ```
+
+OpenAI and compatible endpoints must support streaming Chat Completions
+and function calls for agent tasks. Models that require the Responses API
+are unsupported. The `:no` suffix omits the reasoning effort parameter.
+
+## Choose models by task
+
+AWL tiers, conversation compaction, and knowledge synthesis inherit the
+session provider unless you override it. For example, after configuring
+Anthropic credentials and an OpenAI key, you can keep the main session
+on Anthropic and use OpenAI for selected tasks.
+
+```dotenv
+AI_ASSIST_PROVIDER=anthropic
+AI_ASSIST_MODEL=claude-sonnet-4-6
+AI_ASSIST_PROVIDER_LOW=openai
+AI_ASSIST_MODEL_LOW=gpt-4o-mini:no
+AI_ASSIST_COMPACTION_PROVIDER=openai
+AI_ASSIST_COMPACTION_MODEL=gpt-4o-mini:no
+AI_ASSIST_SYNTHESIS_PROVIDER=openai
+AI_ASSIST_SYNTHESIS_MODEL=gpt-4o-mini:no
+```
+
+Replace `LOW` with `MEDIUM` or `HIGH` in both tier settings to configure
+those tiers independently. Choose trusted endpoints. Compaction sends
+conversation history to its provider, and synthesis sends knowledge graph data.
+
+## Verify your configuration
+
+Run the following command to check each configured provider, model, and
+reasoning effort. In an interactive session, `/provider` shows the active
+provider and model.
+
+```bash
+uv run ai-assist /doctor
+```
 
 ## Configure identity
 

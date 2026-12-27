@@ -25,27 +25,9 @@ def test_inspected_egress(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
     rules = json.loads((Path(__file__).resolve().parents[1] / "examples/coding-agent-egress.json").read_text())
     local_policy = tmp_path / "local-policy.json"
     local_policy.write_text(json.dumps({**rules, "destinations": {}}))
-    sandbox_init(name, {"egress-proxy", "litellm"}, egress_policy=str(local_policy))
+    sandbox_init(name, {"egress-proxy", "dci"}, egress_policy=str(local_policy))
     instance = tmp_path / name
-    (instance / ".env").write_text("LITELLM_MASTER_KEY=sk-fixture\n")
-    (instance / "sandbox/.ai-assist/litellm_config.yaml").write_text(
-        yaml.safe_dump(
-            {
-                "model_list": [
-                    {
-                        "model_name": "fixture",
-                        "litellm_params": {
-                            "model": "openai/gpt-4o-mini",
-                            "api_key": "test",
-                            "api_base": "https://model.test/v1",
-                        },
-                    }
-                ],
-                "router_settings": {"num_retries": 0},
-                "general_settings": {"master_key": "os.environ/LITELLM_MASTER_KEY"},
-            }
-        )
-    )
+    (instance / ".env").write_text("")
     fixture = instance / "fixture"
     fixture.mkdir()
     shutil.copyfile(Path(__file__).parent / "fixtures/egress_origin.py", fixture / "origin.py")
@@ -111,7 +93,7 @@ def test_inspected_egress(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
             {
                 **rules,
                 "destinations": policy,
-                "required_sources": {"tracker.test": "litellm"},
+                "required_sources": {"tracker.test": "dci-mcp-server"},
             }
         )
     )
@@ -120,7 +102,7 @@ def test_inspected_egress(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
     stack["networks"]["upstream"]["internal"] = True
     proxy = stack["services"]["egress-proxy"]
     proxy["networks"]["mcp-net"]["aliases"] = list(policy)
-    for owner in ("ai-assist-network", "litellm-network"):
+    for owner in ("ai-assist-network", "dci-mcp-server-network"):
         guard_env = stack["services"][owner]["environment"]
         guard_env["DNS_NAMES"] = json.dumps(json.loads(guard_env["DNS_NAMES"]) + list(policy))
     proxy["environment"] = {"SSL_CERT_FILE": "/fixture-ca.pem"}
@@ -141,13 +123,17 @@ def test_inspected_egress(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
     }
     for name, owner, port in (
         ("agent-peer", "ai-assist-network", 8765),
-        ("litellm-peer", "litellm-network", 8766),
+        ("dci-peer", "dci-mcp-server-network", 8766),
     ):
         stack["services"][name] = {
             "image": DEFAULT_IMAGE,
             "network_mode": f"service:{owner}",
             "entrypoint": ["python3.14", "-m", "http.server", str(port), "--bind", "0.0.0.0"],
         }
+    stack["services"]["dci-peer"].update(
+        volumes=["./egress/public.pem:/fixture-ca.pem:ro,z"],
+        environment={"SSL_CERT_FILE": "/fixture-ca.pem", "HTTPS_PROXY": "http://egress-proxy:8080"},
+    )
     manifest.write_text(yaml.safe_dump(stack))
     compose = _compose_cmd(instance)
 
@@ -161,22 +147,22 @@ def test_inspected_egress(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
         assert result.returncode == 0, result.stdout + result.stderr
 
     try:
-        run("up", "-d", "origin", "egress-proxy", "ai-assist-network", "litellm-network")
-        run("up", "-d", "agent-peer", "litellm-peer")
+        run("up", "-d", "origin", "egress-proxy", "ai-assist-network", "dci-mcp-server-network")
+        run("up", "-d", "agent-peer", "dci-peer")
         client("""
 import time, urllib.request
 for _ in range(20):
     try:
-        assert urllib.request.urlopen('http://litellm:8766/', timeout=1).status == 200
+        assert urllib.request.urlopen('http://dci-mcp-server:8766/', timeout=1).status == 200
         break
     except OSError:
         time.sleep(.1)
-else: raise AssertionError('agent cannot reach litellm on an arbitrary internal port')
+else: raise AssertionError('agent cannot reach dci-mcp-server on an arbitrary internal port')
 """)
         peer = run(
             "exec",
             "-T",
-            "litellm-network",
+            "dci-mcp-server-network",
             "python3.14",
             "-c",
             """
@@ -368,34 +354,28 @@ for target, headers in [("/api/v3/render/CILAB-123", {}), ("/api/v3/render?q=CIL
 """)
         count = run("exec", "-T", "origin", "wc", "-c", "/tmp/render-count")
         assert int(count.stdout.split()[0]) == 2
-        run("up", "-d", "--no-deps", "litellm")
         run(
             "exec",
             "-T",
-            "litellm",
-            "python3",
+            "dci-peer",
+            "python3.14",
             "-c",
             "import httpx; r=httpx.post('https://tracker.test/',content=b'CILAB-123'); assert r.content==b'CILAB-123' and r.status_code==200",
         )
         client("""
-import httpx, time
-url = "http://litellm:4000"
-for _ in range(100):
-    try:
-        if httpx.get(url + "/health/liveliness", timeout=1).is_success: break
-    except httpx.HTTPError: pass
-    time.sleep(.5)
-else: raise AssertionError("LiteLLM did not start")
-for prompt, allowed in [("public", True), ("AKIA" + "Z"*16, False)]:
-    response = httpx.post(url + "/v1/chat/completions", headers={"Authorization": "Bearer sk-fixture"},
-        json={"model":"fixture", "messages":[{"role":"user","content":prompt}]}, timeout=15)
-    if allowed:
-        assert response.is_success, response.text
-        assert response.json()["choices"][0]["message"]["content"] == "fixture reply"
-    else: assert not response.is_success
+from ai_assist.config import AiAssistConfig
+from ai_assist.providers.chat import ChatProvider
+from openai import PermissionDeniedError
+provider = ChatProvider(AiAssistConfig(provider="openai",openai_base_url="https://model.test/v1",openai_api_key="fixture"))
+def send(text):
+    return provider.create(model="fixture",messages=[{"role":"user","content":text}],max_tokens=32)
+assert send("public").content[0].text == "fixture reply"
+try: send("AKIA" + "Z"*16)
+except PermissionDeniedError: pass
+else: raise AssertionError("native model request escaped content inspection")
 """)
         decisions = [json.loads(line) for line in (instance / "audit/egress.jsonl").read_text().splitlines()]
-        assert {r["rule_id"] for r in decisions if r["source"] == "litellm" and r["destination"] == "model.test"} >= {
+        assert {r["rule_id"] for r in decisions if r["source"] == "ai-assist" and r["destination"] == "model.test"} >= {
             None,
             "aws-key",
         }

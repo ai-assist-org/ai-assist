@@ -21,6 +21,9 @@ jobs:
         with:
           python-version: "3.14"
 
+      - name: Install Pillow build dependencies
+        run: sudo apt-get update && sudo apt-get install -y libjpeg-dev zlib1g-dev
+
       - name: Install dependencies
         run: uv sync --locked --extra dev --extra eval --group dev
 
@@ -52,6 +55,12 @@ jobs:
           echo "286c7018aa2730f6747ca433dccdc2b31be45f078a9ea0ffa44d5f06368fd2d7  python-3.14.10-macos11.pkg" | shasum -a 256 -c
           sudo installer -pkg python-3.14.10-macos11.pkg -target /
           echo "UV_PYTHON=/Library/Frameworks/Python.framework/Versions/3.14/bin/python3.14" >> "$GITHUB_ENV"
+
+      - name: Install Pillow build dependencies
+        run: |
+          brew install jpeg-turbo
+          echo "CFLAGS=-I$(brew --prefix jpeg-turbo)/include" >> "$GITHUB_ENV"
+          echo "LDFLAGS=-L$(brew --prefix jpeg-turbo)/lib" >> "$GITHUB_ENV"
 
       - name: Install dependencies
         run: uv sync --locked --extra dev --group dev
@@ -114,7 +123,13 @@ jobs:
         run: >-
           uv export --locked --all-extras --all-groups --no-hashes
           --no-emit-project --no-emit-package agent-eval-harness
-          --format requirements-txt -o requirements-audit.txt
+          --format requirements-txt -o requirements-export.txt
+
+      # pip-audit cannot resolve an unreleased Git build. Match only the
+      # upstream CVE-2026-137940 fix so released wheels are audited again.
+      - name: Select published dependencies for pip-audit
+        run: |
+          grep -Fvx 'pillow @ git+https://github.com/python-pillow/Pillow.git@f1d7ae17507a9131ee5f7599dd045a6ef4d40e08' requirements-export.txt > requirements-audit.txt
 
       - name: Audit Python dependencies for known vulnerabilities
         run: uvx pip-audit==2.10.1 --strict --disable-pip --no-deps -r requirements-audit.txt

@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 
 from .effort import effort_output_config
 from .output import console_print
+from .providers import client_for
 
 if TYPE_CHECKING:
     from .context import ConversationMemory
@@ -217,7 +218,7 @@ class SynthesisEngine:
         )
 
         try:
-            with self._agent.anthropic.messages.stream(
+            with client_for(self._agent, "synthesis").messages.stream(
                 model=self._agent._model_for("synthesis"),
                 max_tokens=2000,
                 messages=[{"role": "user", "content": synthesis_prompt}],
@@ -430,7 +431,7 @@ class SynthesisEngine:
         )
 
         try:
-            with self._agent.anthropic.messages.stream(
+            with client_for(self._agent, "synthesis").messages.stream(
                 model=self._agent._model_for("synthesis"),
                 max_tokens=8000,
                 messages=[{"role": "user", "content": prompt}],

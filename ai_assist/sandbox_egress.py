@@ -63,7 +63,7 @@ def proxy_service(workloads: dict, hosts: list[str]) -> dict:
     bypass = ",".join(["localhost", "127.0.0.1", *workloads])
     peers = {
         port: name
-        for port, name in [("8080", "egress-proxy"), ("8000", "dci-mcp-server"), ("4000", "litellm")]
+        for port, name in [("8080", "egress-proxy"), ("8000", "dci-mcp-server")]
         if name == "egress-proxy" or name in workloads
     }
     peers["443"] = "egress-proxy"

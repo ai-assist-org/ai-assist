@@ -10,7 +10,9 @@ import re
 import ssl
 import time
 import uuid
-from contextlib import aclosing, asynccontextmanager, suppress
+from collections.abc import Iterator
+from contextlib import aclosing, asynccontextmanager, contextmanager, suppress
+from contextvars import ContextVar
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
@@ -51,6 +53,7 @@ from .output import console_print
 from .plugins_loader import PluginsLoader
 from .plugins_manager import PluginsManager
 from .pricing import compute_turn_cost, prompt_tokens
+from .providers import IncompleteStream, anthropic_client, client_for, provider_for
 from .query_errors import QueryAPIError, QueryIncompleteError
 from .redaction import Redactor
 from .report_tools import ReportTools
@@ -143,7 +146,7 @@ def _is_transient_stream_error(exc: BaseException) -> bool:
     """
     current: BaseException | None = exc
     while current is not None:
-        if isinstance(current, ssl.SSLError | ConnectionError):
+        if isinstance(current, ssl.SSLError | ConnectionError | IncompleteStream):
             return True
         if isinstance(current, APIStatusError) and current.status_code == 200:
             body = current.body if isinstance(current.body, dict) else {}
@@ -163,7 +166,7 @@ def _next_stream_event(iterator):
 
 _CONTENT_BLOCK_KEYS = {
     "text": {"type", "text", "citations"},
-    "tool_use": {"type", "id", "name", "input"},
+    "tool_use": {"type", "id", "name", "input", "extra_content"},
     "tool_result": {"type", "tool_use_id", "content", "is_error"},
 }
 
@@ -462,7 +465,8 @@ class AiAssistAgent:
         knowledge_graph: KnowledgeGraph | None = None,
         runtime_identity: MCPRuntimeIdentity | None = None,
     ):
-        self.config = config
+        self._session_config = config
+        self._task_config: ContextVar[AiAssistConfig | None] = ContextVar("task_config", default=None)
         self.runtime_identity = runtime_identity or MCPRuntimeIdentity(mode="interactive")
         self.knowledge_graph = knowledge_graph
         self.kg_save_enabled = True  # Can be toggled by user
@@ -547,29 +551,10 @@ class AiAssistAgent:
         # Initialize web tools (web_search needs a provider; web_fetch is keyless)
         self.web_tools = WebTools(config)
 
-        self.anthropic: Anthropic | AnthropicVertex
-        if config.use_custom_endpoint:
-            console_print(f"Using custom endpoint: {config.anthropic_base_url}")
-            custom_kwargs: dict[str, Any] = {}
-            if config.custom_endpoint_headers:
-                custom_kwargs["default_headers"] = config.custom_endpoint_headers
-            self.anthropic = Anthropic(
-                api_key=config.effective_api_key or "not-needed",
-                base_url=config.anthropic_base_url,
-                max_retries=5,
-                **custom_kwargs,
-            )
-        elif config.use_vertex:
-            vertex_kwargs: dict[str, Any] = {"project_id": config.vertex_project_id}
-            if config.vertex_region:
-                vertex_kwargs["region"] = config.vertex_region
-                console_print(f"Using Vertex AI: project={config.vertex_project_id}, region={config.vertex_region}")
-            else:
-                console_print(f"Using Vertex AI: project={config.vertex_project_id} (default region)")
-
-            self.anthropic = AnthropicVertex(**vertex_kwargs, max_retries=5)
-        else:
-            self.anthropic = Anthropic(api_key=config.anthropic_api_key, max_retries=5)
+        self._chat_provider: Any = None
+        self.anthropic: Any = None
+        if getattr(config, "provider", "anthropic") != "openai":
+            self.anthropic = anthropic_client(config, Anthropic, AnthropicVertex)
 
         # Optional MLflow tracing (autolog patches the Anthropic client created above)
         if config.enable_mlflow:
@@ -1397,6 +1382,21 @@ class AiAssistAgent:
             api_tools.append(call_tool_definition(deferred))
         return api_tools
 
+    @property
+    def config(self) -> AiAssistConfig:
+        return self._task_config.get() or self._session_config
+
+    @contextmanager
+    def model_scope(self, level: str | None, model: str, effort: str | None) -> Iterator[None]:
+        config = self.config
+        provider = config.tier_providers.get(level or "default", config.provider)
+        scoped = config.model_copy(update={"model": model, "effort": effort, "provider": provider})
+        token = self._task_config.set(scoped)
+        try:
+            yield
+        finally:
+            self._task_config.reset(token)
+
     def _model_for(self, role: str) -> str:
         """Resolve the model to use for a given role, falling back to the main model.
 
@@ -1507,11 +1507,16 @@ class AiAssistAgent:
         """
         import logging
 
-        if not hasattr(response, "usage"):
+        if getattr(response, "usage", None) is None:
             return
 
         usage = response.usage
+        role = "synthesis" if turn == -1 else "session"
+        model = self._model_for(role)
+        provider = provider_for(self.config, role)
         entry = {
+            "provider": provider,
+            "model": model,
             "turn": turn,
             "input_tokens": usage.input_tokens,
             "output_tokens": usage.output_tokens,
@@ -1536,9 +1541,10 @@ class AiAssistAgent:
 
         try:
             entry["cost_usd"] = compute_turn_cost(
-                self.config.model, entry, zero_if_unknown=self.config.use_custom_endpoint
+                model, entry, zero_if_unknown=provider == "openai" or self.config.use_custom_endpoint
             )
         except Exception:
+            logger.exception("Failed to calculate model cost")
             entry["cost_usd"] = 0.0
 
         self._turn_token_usage.append(entry)
@@ -1669,6 +1675,10 @@ class AiAssistAgent:
             from .eval import capture_model_request
 
             status = self._active_query_diagnostics
+            if self.config.provider == "openai":
+                from .providers.chat import translate
+
+                request = translate(**request)
             capture_model_request(
                 status["query_id"] if status else None, turn, request, final_message.model_dump(mode="json")
             )
@@ -2440,7 +2450,7 @@ class AiAssistAgent:
                     }
 
                     def create_stream(request: dict[str, Any] = request) -> Any:
-                        return self.anthropic.messages.stream(**request)
+                        return client_for(self).messages.stream(**request)
 
                     stream_context: Any = await asyncio.wait_for(
                         asyncio.to_thread(create_stream),
@@ -2691,7 +2701,7 @@ class AiAssistAgent:
                             ),
                         }
                         return
-                    if isinstance(e, BadRequestError) and (
+                    if (isinstance(e, BadRequestError) or getattr(e, "status_code", None) == 400) and (
                         "too long" in error_msg.lower()
                         or "prompt" in error_msg.lower()
                         or "context" in error_msg.lower()
@@ -2720,13 +2730,13 @@ class AiAssistAgent:
                                 f"{error_msg}"
                             ),
                         }
-                    elif isinstance(e, RateLimitError):
+                    elif isinstance(e, RateLimitError) or getattr(e, "status_code", None) == 429:
                         yield {
                             "type": "error",
                             "api_error": True,
                             "message": f"API Rate Limit Error: {error_msg}\n\nPlease wait before retrying.",
                         }
-                    elif isinstance(e, APIConnectionError):
+                    elif isinstance(e, APIConnectionError) or isinstance(e.__cause__, ConnectionError):
                         yield {
                             "type": "error",
                             "api_error": True,

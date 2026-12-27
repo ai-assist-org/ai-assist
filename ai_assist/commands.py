@@ -54,6 +54,14 @@ register_command(CommandDef("/search", "Search conversation history", mode="inte
 register_command(
     CommandDef("/mode", "Show or set permission mode", mode="interactive", args="[manual|auto|autonomous]")
 )
+register_command(
+    CommandDef(
+        "/provider",
+        "Show or switch provider and start a fresh conversation",
+        mode="interactive",
+        args="[provider model[:effort]]",
+    )
+)
 register_command(CommandDef("/model", "Show or set the session model", mode="interactive", args="[model[:effort]]"))
 register_command(
     CommandDef(

@@ -35,6 +35,9 @@ jobs:
         with:
           python-version: "3.14"
 
+      - name: Install Pillow build dependencies
+        run: sudo apt-get update && sudo apt-get install -y libjpeg-dev zlib1g-dev
+
       - name: Install docs dependencies
         run: uv sync --locked --extra docs
 
