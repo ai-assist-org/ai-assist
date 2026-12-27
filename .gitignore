@@ -75,6 +75,7 @@ benchmarks/locomo/results*.md
 # RCA benchmark results contain real internal infra details (lab/hostnames,
 # PR/Jira links, log excerpts) from live DCI jobs - never commit these.
 benchmarks/rca/results/
+benchmarks/personal-assistant/results/
 
 # Reports - generated output
 reports/
