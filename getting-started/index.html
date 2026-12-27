@@ -471,6 +471,28 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#choose-models-by-task" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Choose models by task
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#verify-your-configuration" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Verify your configuration
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#configure-identity" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1209,6 +1231,28 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#choose-models-by-task" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Choose models by task
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#verify-your-configuration" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Verify your configuration
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#configure-identity" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1262,14 +1306,14 @@
 
 
 <h1 id="getting-started">Getting Started<a class="headerlink" href="#getting-started" title="Permanent link">&para;</a></h1>
-<p><code>ai-assist</code> integrates with LLMs via the Anthropic Messages API, MCP (Model
-Context Protocol) servers, Agent Skills, and a temporal knowledge graph to
-provide intelligent monitoring, querying, and workflow automation.</p>
+<p>Choose Anthropic Messages (the default) or OpenAI Chat Completions to
+use ai-assist with MCP servers, Agent Skills, and the knowledge graph.</p>
 <h2 id="prerequisites">Prerequisites<a class="headerlink" href="#prerequisites" title="Permanent link">&para;</a></h2>
 <ul>
 <li><strong>Python 3.14+</strong></li>
 <li><strong><a href="https://docs.astral.sh/uv/getting-started/installation/">uv</a></strong> for
   dependency management</li>
+<li>Git, a C compiler, Python headers, and JPEG and zlib development libraries for Pillow</li>
 <li>One authentication method (see <a href="#configure-authentication">below</a>)</li>
 </ul>
 <h2 id="install">Install<a class="headerlink" href="#install" title="Permanent link">&para;</a></h2>
@@ -1282,11 +1326,13 @@ provide intelligent monitoring, querying, and workflow automation.</p>
 <a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>uv<span class="w"> </span>sync
 </code></pre></div>
 <h2 id="configure-authentication">Configure authentication<a class="headerlink" href="#configure-authentication" title="Permanent link">&para;</a></h2>
-<p>Copy the example environment file and fill in credentials for <strong>one</strong> of the
-methods below:</p>
+<p>For a new installation, copy the example below. If you already have a
+<code>.env</code>, edit it in place. Replace the existing model setting and keep
+one value per variable. For separate instances, set <code>AI_ASSIST_PROVIDER</code>
+explicitly in each instance’s <code>.env</code> to avoid inheriting a project setting.</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>cp<span class="w"> </span>.env.example<span class="w"> </span>.env<span class="w">   </span><span class="c1"># then edit .env</span>
 </code></pre></div>
-<div class="tabbed-set tabbed-alternate" data-tabs="1:3"><input checked="checked" id="__tabbed_1_1" name="__tabbed_1" type="radio" /><input id="__tabbed_1_2" name="__tabbed_1" type="radio" /><input id="__tabbed_1_3" name="__tabbed_1" type="radio" /><div class="tabbed-labels"><label for="__tabbed_1_1">Vertex AI</label><label for="__tabbed_1_2">Direct API</label><label for="__tabbed_1_3">Custom endpoint</label></div>
+<div class="tabbed-set tabbed-alternate" data-tabs="1:5"><input checked="checked" id="__tabbed_1_1" name="__tabbed_1" type="radio" /><input id="__tabbed_1_2" name="__tabbed_1" type="radio" /><input id="__tabbed_1_3" name="__tabbed_1" type="radio" /><input id="__tabbed_1_4" name="__tabbed_1" type="radio" /><input id="__tabbed_1_5" name="__tabbed_1" type="radio" /><div class="tabbed-labels"><label for="__tabbed_1_1">Vertex AI</label><label for="__tabbed_1_2">Anthropic API</label><label for="__tabbed_1_3">Anthropic-compatible</label><label for="__tabbed_1_4">OpenAI</label><label for="__tabbed_1_5">OpenAI-compatible</label></div>
 <div class="tabbed-content">
 <div class="tabbed-block">
 <p>Enterprise / company Claude access via Google Cloud.</p>
@@ -1296,41 +1342,84 @@ methods below:</p>
 <p>Full walkthrough: see <code>VERTEX_AI_SETUP.md</code> in the repository.</p>
 </div>
 <div class="tabbed-block">
-<p>Personal use with a free tier from Anthropic.</p>
+<p>Use your Anthropic API key.</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="nb">export</span><span class="w"> </span><span class="nv">ANTHROPIC_API_KEY</span><span class="o">=</span><span class="s1">'sk-ant-...'</span><span class="w">  </span><span class="c1"># from console.anthropic.com</span>
 </code></pre></div>
 </div>
 <div class="tabbed-block">
 <p>OpenRouter or a self-hosted, Anthropic-Messages-compatible endpoint. This
-takes precedence over the other methods.</p>
+takes precedence over other Anthropic authentication methods.</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="c1"># OpenRouter</span>
 <a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="nb">export</span><span class="w"> </span><span class="nv">ANTHROPIC_BASE_URL</span><span class="o">=</span><span class="s1">'https://openrouter.ai/api'</span>
 <a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="nb">export</span><span class="w"> </span><span class="nv">AI_ASSIST_API_KEY</span><span class="o">=</span><span class="s1">'sk-or-...'</span>
 <a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a><span class="nb">export</span><span class="w"> </span><span class="nv">AI_ASSIST_MODEL</span><span class="o">=</span><span class="s1">'anthropic/claude-sonnet-4.6'</span>
 </code></pre></div>
 </div>
+<div class="tabbed-block">
+<p>Set these values in <code>.env</code>. Leave <code>OPENAI_BASE_URL</code> unset for the
+public OpenAI API.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>AI_ASSIST_PROVIDER=openai
+<a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>AI_ASSIST_MODEL=gpt-4o-mini:no
+<a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a>OPENAI_API_KEY=your-openai-key
+</code></pre></div>
+</div>
+<div class="tabbed-block">
+<p>Use the model ID and key issued by your gateway. Set the API root,
+including <code>/v1</code> if required. The client appends <code>/chat/completions</code>.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>AI_ASSIST_PROVIDER=openai
+<a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>AI_ASSIST_MODEL=your-model-id:no
+<a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a>OPENAI_BASE_URL=https://gateway.example.com/v1
+<a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a>OPENAI_API_KEY=your-gateway-key
+</code></pre></div>
 </div>
 </div>
+</div>
+<p>OpenAI and compatible endpoints must support streaming Chat Completions
+and function calls for agent tasks. Models that require the Responses API
+are unsupported. The <code>:no</code> suffix omits the reasoning effort parameter.</p>
+<h2 id="choose-models-by-task">Choose models by task<a class="headerlink" href="#choose-models-by-task" title="Permanent link">&para;</a></h2>
+<p>AWL tiers, conversation compaction, and knowledge synthesis inherit the
+session provider unless you override it. For example, after configuring
+Anthropic credentials and an OpenAI key, you can keep the main session
+on Anthropic and use OpenAI for selected tasks.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>AI_ASSIST_PROVIDER=anthropic
+<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a>AI_ASSIST_MODEL=claude-sonnet-4-6
+<a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a>AI_ASSIST_PROVIDER_LOW=openai
+<a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a>AI_ASSIST_MODEL_LOW=gpt-4o-mini:no
+<a id="__codelineno-8-5" name="__codelineno-8-5" href="#__codelineno-8-5"></a>AI_ASSIST_COMPACTION_PROVIDER=openai
+<a id="__codelineno-8-6" name="__codelineno-8-6" href="#__codelineno-8-6"></a>AI_ASSIST_COMPACTION_MODEL=gpt-4o-mini:no
+<a id="__codelineno-8-7" name="__codelineno-8-7" href="#__codelineno-8-7"></a>AI_ASSIST_SYNTHESIS_PROVIDER=openai
+<a id="__codelineno-8-8" name="__codelineno-8-8" href="#__codelineno-8-8"></a>AI_ASSIST_SYNTHESIS_MODEL=gpt-4o-mini:no
+</code></pre></div>
+<p>Replace <code>LOW</code> with <code>MEDIUM</code> or <code>HIGH</code> in both tier settings to configure
+those tiers independently. Choose trusted endpoints. Compaction sends
+conversation history to its provider, and synthesis sends knowledge graph data.</p>
+<h2 id="verify-your-configuration">Verify your configuration<a class="headerlink" href="#verify-your-configuration" title="Permanent link">&para;</a></h2>
+<p>Run the following command to check each configured provider, model, and
+reasoning effort. In an interactive session, <code>/provider</code> shows the active
+provider and model.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>uv<span class="w"> </span>run<span class="w"> </span>ai-assist<span class="w"> </span>/doctor
+</code></pre></div>
 <h2 id="configure-identity">Configure identity<a class="headerlink" href="#configure-identity" title="Permanent link">&para;</a></h2>
 <p>Set up your identity so the assistant knows who you are and adapts to your
 preferences:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>uv<span class="w"> </span>run<span class="w"> </span>ai-assist<span class="w"> </span>/identity-init<span class="w">   </span><span class="c1"># creates ~/.ai-assist/identity.yaml</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a>uv<span class="w"> </span>run<span class="w"> </span>ai-assist<span class="w"> </span>/identity-init<span class="w">   </span><span class="c1"># creates ~/.ai-assist/identity.yaml</span>
 </code></pre></div>
 <p>Edit <code>~/.ai-assist/identity.yaml</code> to configure your name, role, organization,
 and communication preferences:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="nt">version</span><span class="p">:</span><span class="w"> </span><span class="s">'1.0'</span>
-<a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a><span class="nt">user</span><span class="p">:</span>
-<a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a><span class="w">  </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="s">'Your</span><span class="nv"> </span><span class="s">Name'</span>
-<a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a><span class="w">  </span><span class="nt">role</span><span class="p">:</span><span class="w"> </span><span class="s">'Your</span><span class="nv"> </span><span class="s">Role'</span>
-<a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a><span class="w">  </span><span class="nt">organization</span><span class="p">:</span><span class="w"> </span><span class="s">'Your</span><span class="nv"> </span><span class="s">Company'</span>
-<a id="__codelineno-7-6" name="__codelineno-7-6" href="#__codelineno-7-6"></a><span class="w">  </span><span class="nt">context</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">|</span>
-<a id="__codelineno-7-7" name="__codelineno-7-7" href="#__codelineno-7-7"></a><span class="w">    </span><span class="no">Describe your work context, team, and priorities here.</span>
-<a id="__codelineno-7-8" name="__codelineno-7-8" href="#__codelineno-7-8"></a><span class="nt">assistant</span><span class="p">:</span>
-<a id="__codelineno-7-9" name="__codelineno-7-9" href="#__codelineno-7-9"></a><span class="w">  </span><span class="nt">nickname</span><span class="p">:</span><span class="w"> </span><span class="s">'Nexus'</span>
-<a id="__codelineno-7-10" name="__codelineno-7-10" href="#__codelineno-7-10"></a><span class="nt">preferences</span><span class="p">:</span>
-<a id="__codelineno-7-11" name="__codelineno-7-11" href="#__codelineno-7-11"></a><span class="w">  </span><span class="nt">formality</span><span class="p">:</span><span class="w"> </span><span class="s">'professional'</span>
-<a id="__codelineno-7-12" name="__codelineno-7-12" href="#__codelineno-7-12"></a><span class="w">  </span><span class="nt">verbosity</span><span class="p">:</span><span class="w"> </span><span class="s">'concise'</span>
-<a id="__codelineno-7-13" name="__codelineno-7-13" href="#__codelineno-7-13"></a><span class="w">  </span><span class="nt">emoji_usage</span><span class="p">:</span><span class="w"> </span><span class="s">'moderate'</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a><span class="nt">version</span><span class="p">:</span><span class="w"> </span><span class="s">'1.0'</span>
+<a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a><span class="nt">user</span><span class="p">:</span>
+<a id="__codelineno-11-3" name="__codelineno-11-3" href="#__codelineno-11-3"></a><span class="w">  </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="s">'Your</span><span class="nv"> </span><span class="s">Name'</span>
+<a id="__codelineno-11-4" name="__codelineno-11-4" href="#__codelineno-11-4"></a><span class="w">  </span><span class="nt">role</span><span class="p">:</span><span class="w"> </span><span class="s">'Your</span><span class="nv"> </span><span class="s">Role'</span>
+<a id="__codelineno-11-5" name="__codelineno-11-5" href="#__codelineno-11-5"></a><span class="w">  </span><span class="nt">organization</span><span class="p">:</span><span class="w"> </span><span class="s">'Your</span><span class="nv"> </span><span class="s">Company'</span>
+<a id="__codelineno-11-6" name="__codelineno-11-6" href="#__codelineno-11-6"></a><span class="w">  </span><span class="nt">context</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">|</span>
+<a id="__codelineno-11-7" name="__codelineno-11-7" href="#__codelineno-11-7"></a><span class="w">    </span><span class="no">Describe your work context, team, and priorities here.</span>
+<a id="__codelineno-11-8" name="__codelineno-11-8" href="#__codelineno-11-8"></a><span class="nt">assistant</span><span class="p">:</span>
+<a id="__codelineno-11-9" name="__codelineno-11-9" href="#__codelineno-11-9"></a><span class="w">  </span><span class="nt">nickname</span><span class="p">:</span><span class="w"> </span><span class="s">'Nexus'</span>
+<a id="__codelineno-11-10" name="__codelineno-11-10" href="#__codelineno-11-10"></a><span class="nt">preferences</span><span class="p">:</span>
+<a id="__codelineno-11-11" name="__codelineno-11-11" href="#__codelineno-11-11"></a><span class="w">  </span><span class="nt">formality</span><span class="p">:</span><span class="w"> </span><span class="s">'professional'</span>
+<a id="__codelineno-11-12" name="__codelineno-11-12" href="#__codelineno-11-12"></a><span class="w">  </span><span class="nt">verbosity</span><span class="p">:</span><span class="w"> </span><span class="s">'concise'</span>
+<a id="__codelineno-11-13" name="__codelineno-11-13" href="#__codelineno-11-13"></a><span class="w">  </span><span class="nt">emoji_usage</span><span class="p">:</span><span class="w"> </span><span class="s">'moderate'</span>
 </code></pre></div>
 <p>The <code>user.context</code> field is especially important — it is injected into the system
 prompt and gives the assistant awareness of your team, tools, and workflows.</p>
@@ -1340,10 +1429,10 @@ prompt and gives the assistant awareness of your team, tools, and workflows.</p>
 </div>
 <p>📖 <strong>Full identity guide:</strong> <a href="../IDENTITY/">Identity Configuration</a></p>
 <h2 id="run">Run<a class="headerlink" href="#run" title="Permanent link">&para;</a></h2>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>uv<span class="w"> </span>run<span class="w"> </span>ai-assist<span class="w">                      </span><span class="c1"># interactive mode (default)</span>
-<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a>uv<span class="w"> </span>run<span class="w"> </span>ai-assist<span class="w"> </span>/monitor<span class="w">             </span><span class="c1"># start monitoring mode</span>
-<a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a>uv<span class="w"> </span>run<span class="w"> </span>ai-assist<span class="w"> </span>/query<span class="w"> </span><span class="s2">"..."</span><span class="w">         </span><span class="c1"># one-off query</span>
-<a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a>uv<span class="w"> </span>run<span class="w"> </span>ai-assist<span class="w"> </span>/run<span class="w"> </span>workflow.awl<span class="w">    </span><span class="c1"># execute an AWL workflow</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a>uv<span class="w"> </span>run<span class="w"> </span>ai-assist<span class="w">                      </span><span class="c1"># interactive mode (default)</span>
+<a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a>uv<span class="w"> </span>run<span class="w"> </span>ai-assist<span class="w"> </span>/monitor<span class="w">             </span><span class="c1"># start monitoring mode</span>
+<a id="__codelineno-12-3" name="__codelineno-12-3" href="#__codelineno-12-3"></a>uv<span class="w"> </span>run<span class="w"> </span>ai-assist<span class="w"> </span>/query<span class="w"> </span><span class="s2">"..."</span><span class="w">         </span><span class="c1"># one-off query</span>
+<a id="__codelineno-12-4" name="__codelineno-12-4" href="#__codelineno-12-4"></a>uv<span class="w"> </span>run<span class="w"> </span>ai-assist<span class="w"> </span>/run<span class="w"> </span>workflow.awl<span class="w">    </span><span class="c1"># execute an AWL workflow</span>
 </code></pre></div>
 <h2 id="next-steps">Next steps<a class="headerlink" href="#next-steps" title="Permanent link">&para;</a></h2>
 <ul>

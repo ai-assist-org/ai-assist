@@ -1524,6 +1524,10 @@ that are not in the spec:</p>
   are extracted from the reply and missing ones stay <code>None</code> — the expose nudge
   must not guess. Limitation: a nested non-AWL query made during a task also
   sees the tool.</li>
+<li><strong>Providers</strong> use a shared streaming loop. The Anthropic and Vertex clients
+  preserve native message blocks. The Chat Completions adapter translates copies
+  of requests and collects tool arguments by index before dispatch. AWL scopes
+  its model, effort and provider with a task-local configuration copy.</li>
 <li><strong>Model tiers</strong>: <code>model=low|medium|high|default</code> resolves via
   <code>resolve_tier</code> (<code>awl_runtime.py</code>) using <code>AI_ASSIST_MODEL_LOW</code>/<code>_MEDIUM</code>/<code>_HIGH</code>,
   falling back to the session model. <code>default</code> and <code>high</code> fall back to each
@@ -1625,8 +1629,8 @@ and <code>logs</code>, add platform detection in <code>_get_backend()</code>, an
 <p>The experimental <code>egress-proxy</code> feature makes the shared Compose bridge
 internal and drops all capabilities from the agent with no-new-privileges.
 The generator adds a mitmproxy service on both the internal bridge and a
-separate upstream network. HTTP clients use CONNECT, with internal MCP and
-LiteLLM service names in the proxy exclusion list. The CONNECT authority,
+separate upstream network. HTTP clients use CONNECT, with internal MCP
+service names in the proxy exclusion list. The CONNECT authority,
 SNI and HTTP authority must agree. Workloads receive the public CA only.
 Content rules run in the proxy after the client constructs the HTTP request.
 For inspected profiles it scans the method, percent-decoded path and query,
@@ -1679,16 +1683,10 @@ The ai-assist container never sees MCP server credentials.</p>
   <code>compose.yaml</code>/<code>.env</code> and a bind-mounted <code>sandbox/</code> directory.</li>
 <li><strong>Readiness</strong>: <code>_wait_for_mcp_servers()</code> polls TCP ports before launching.</li>
 <li><strong>CLI</strong>: <code>ai-assist /sandbox init|run|stop|list|delete|service</code>.</li>
-<li><strong>Features</strong>: <code>--features=ssh,gpg,git,gh,dci,dbus,litellm,web</code> (default
+<li><strong>Features</strong>: <code>--features=ssh,gpg,git,gh,dci,dbus,web</code> (default
   <code>git,dci,vertex</code>; <code>web</code> enables <code>internal__web_search</code>/<code>web_fetch</code>, off
   otherwise so an autonomous agent cannot send private work to search
   providers). Vertex AI (gcloud) is always included.</li>
-<li><strong><code>litellm</code> feature</strong>: a sidecar fronting non-Anthropic models (Gemini,
-  OpenAI) behind the Anthropic Messages dialect; auto-wires
-  <code>ANTHROPIC_BASE_URL</code>/<code>AI_ASSIST_API_KEY</code> so the container only sees
-  <code>LITELLM_MASTER_KEY</code>. Aliases live in
-  <code>sandbox/.ai-assist/litellm_config.yaml</code> (copied from
-  <code>sandbox_templates/litellm_config.yaml</code>); see <code>litellm-proxy/README.md</code>.</li>
 <li><strong><code>dci</code> feature downloads</strong>: both containers mount <code>sandbox/dci-files</code> at
   <code>/tmp/dci</code>, the server's user (1001) is mapped to the host user
   (<code>userns_mode: keep-id:uid=1001,gid=1001</code>), <code>/tmp/dci</code> is an allowed path,

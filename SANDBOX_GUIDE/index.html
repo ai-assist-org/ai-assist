@@ -956,6 +956,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#migrating-a-litellm-instance" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Migrating a LiteLLM instance
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -1556,6 +1567,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#migrating-a-litellm-instance" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Migrating a LiteLLM instance
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -1690,7 +1712,7 @@ that matches this guide:</p>
 <ul>
 <li><code>github.com</code> and <code>api.github.com</code> with <code>full_dlp</code> (credentials and internal
   identifiers are scanned).</li>
-<li><code>api.enmaas.devshift.net</code> with <code>secrets_only</code>.</li>
+<li>The configured model gateway with <code>secrets_only</code>.</li>
 <li><code>api.distributed-ci.io</code> with <code>full_dlp</code>.</li>
 <li>The Zuul log gateway used by DCI triage, with <code>full_dlp</code>.</li>
 <li><code>redhat.atlassian.net</code> with no body inspection, restricted by
@@ -1717,7 +1739,7 @@ require a new instance (see step 10).</p>
 </blockquote>
 <p>If you do not want the example policy, list destinations explicitly instead.
 These are mutually exclusive with <code>--egress-policy</code>:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>--egress-host<span class="o">=</span>api.enmaas.devshift.net:secrets_only<span class="w"> </span><span class="se">\</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>--egress-host<span class="o">=</span><span class="s2">"</span><span class="si">${</span><span class="nv">MODEL_HOST</span><span class="p">:?Set MODEL_HOST to your model gateway hostname</span><span class="si">}</span><span class="s2">:secrets_only"</span><span class="w"> </span><span class="se">\</span>
 <a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>--egress-host<span class="o">=</span>api.distributed-ci.io:full_dlp<span class="w"> </span><span class="se">\</span>
 <a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a>--egress-host<span class="o">=</span>github.com:full_dlp<span class="w"> </span><span class="se">\</span>
 <a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a>--egress-host<span class="o">=</span>api.github.com:full_dlp
@@ -1813,9 +1835,14 @@ that root with <code>AI_ASSIST_INSTANCES_DIR</code> if needed.</p>
 <td>Model authentication</td>
 </tr>
 <tr>
+<td><code>AI_ASSIST_PROVIDER</code>, <code>OPENAI_BASE_URL</code>, <code>OPENAI_API_KEY</code></td>
+<td><code>ai-assist</code> only</td>
+<td>Set in the instance <code>.env</code> for OpenAI Chat Completions.</td>
+</tr>
+<tr>
 <td><code>ANTHROPIC_BASE_URL</code>, <code>AI_ASSIST_API_KEY</code>, <code>AI_ASSIST_MODEL</code></td>
 <td><code>ai-assist</code> only</td>
-<td>Anthropic-compatible endpoint such as EnMaaS</td>
+<td>Anthropic-compatible endpoint</td>
 </tr>
 <tr>
 <td><code>DCI_CLIENT_ID</code>, <code>DCI_API_SECRET</code>, <code>DCI_CS_URL</code></td>
@@ -1855,7 +1882,7 @@ into <code>sandbox/.ai-assist/</code>: that directory is visible to the agent.</
 <p>The example policy uses <code>required_sources</code> to allow only <code>dci-mcp-server</code> to
 reach <code>redhat.atlassian.net</code>. Jira tool calls therefore go through the sidecar,
 which is why the Jira credentials belong in the DCI section.</p>
-<p>If you use <code>ANTHROPIC_BASE_URL</code> for EnMaaS, also allow that exact host in the
+<p>If you use <code>ANTHROPIC_BASE_URL</code> for a gateway, also allow that exact host in the
 policy and set <code>AI_ASSIST_MODEL</code> to the model the endpoint expects. Inspected
 destinations must use HTTPS.</p>
 <h2 id="6-mount-the-read-only-directories">6. Mount the read-only directories<a class="headerlink" href="#6-mount-the-read-only-directories" title="Permanent link">&para;</a></h2>
@@ -2232,6 +2259,28 @@ reports and workspace data while making a new instance, copy them out first:</p>
 <li>Run <code>/security</code> before an autonomous workflow and review
   <code>audit/egress.jsonl</code> afterwards.</li>
 </ul>
+<h2 id="migrating-a-litellm-instance">Migrating a LiteLLM instance<a class="headerlink" href="#migrating-a-litellm-instance" title="Permanent link">&para;</a></h2>
+<p>The bundled LiteLLM sidecar and standalone proxy have been removed.
+Existing sandbox instances that declare the sidecar refuse startup before
+stack rendering. Their files and credentials remain unchanged.</p>
+<ol>
+<li>Stop the old instance and disable its scheduled service. Keep its workspace
+   and configuration until the replacement is verified.</li>
+<li>Create a new instance under a new name with the same required features
+   except <code>litellm</code>. Reapply mounts, stack settings and egress policy.</li>
+<li>Set <code>AI_ASSIST_PROVIDER=openai</code>, <code>AI_ASSIST_MODEL</code> to an upstream model ID,
+   and <code>OPENAI_BASE_URL</code> to the Chat Completions API root including <code>/v1</code>.
+   For Anthropic Messages, use <code>AI_ASSIST_PROVIDER=anthropic</code> and the existing
+   Anthropic settings. Replace proxy aliases for every configured role and tier.</li>
+<li>Direct access makes the selected model key available to the agent container.
+   Use a scoped key in the new instance's <code>.env</code> only if that is acceptable.
+   If upstream keys must remain isolated, configure an operator-managed gateway
+   and provide only its client credential. Do not reuse <code>LITELLM_MASTER_KEY</code>.
+   Update the operator's egress policy for the selected gateway and review
+   source restrictions that previously required the sidecar.</li>
+<li>Run <code>/doctor</code> inside the replacement instance, test a workflow, then
+   migrate the needed workspace data and reinstall any scheduled service.</li>
+</ol>
 
 
 
