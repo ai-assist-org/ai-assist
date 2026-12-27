@@ -26,7 +26,7 @@ from rich.text import Text
 from .agent import AiAssistAgent
 from .background_tasks import in_background_task
 from .commands import get_command_suggestion, is_valid_interactive_command
-from .config import EFFORT_SETTINGS, EffortSetting, _split_model_effort, get_config_dir
+from .config import EFFORT_SETTINGS, PROVIDERS, EffortSetting, _split_model_effort, get_config_dir
 from .config_watcher import ConfigWatcher
 from .context import ConversationMemory, KnowledgeGraphContext
 from .escape_watcher import EscapeWatcher
@@ -1743,11 +1743,11 @@ async def switch_provider(
     if len(parts) == 1:
         console.print(f"Provider: {config.provider} ({config.model})")
         return False
-    if len(parts) != 3 or parts[1] not in ("anthropic", "openai"):
-        console.print("Usage: /provider anthropic|openai model")
+    if len(parts) != 3 or parts[1] not in PROVIDERS:
+        console.print("Usage: /provider anthropic|openai|responses|chatgpt model")
         return False
     provider = parts[1]
-    if provider == "openai" and not (config.openai_api_key or config.openai_base_url):
+    if provider in ("openai", "responses") and not (config.openai_api_key or config.openai_base_url):
         console.print("Set OPENAI_API_KEY or OPENAI_BASE_URL first.")
         return False
     if provider == "anthropic" and not (
@@ -1759,7 +1759,7 @@ async def switch_provider(
     if answer.strip().lower() not in {"y", "yes"}:
         return False
     model, effort = _split_model_effort(parts[2])
-    config.provider = "openai" if provider == "openai" else "anthropic"
+    config.provider = PROVIDERS[provider]
     config.model = model or parts[2]
     config.effort = config.model_default_effort = effort
     console.print(f"Using {config.provider} ({config.model}).")

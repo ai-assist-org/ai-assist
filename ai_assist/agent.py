@@ -553,7 +553,7 @@ class AiAssistAgent:
 
         self._chat_provider: Any = None
         self.anthropic: Any = None
-        if getattr(config, "provider", "anthropic") != "openai":
+        if getattr(config, "provider", "anthropic") == "anthropic":
             self.anthropic = anthropic_client(config, Anthropic, AnthropicVertex)
 
         # Optional MLflow tracing (autolog patches the Anthropic client created above)
@@ -1541,7 +1541,7 @@ class AiAssistAgent:
 
         try:
             entry["cost_usd"] = compute_turn_cost(
-                model, entry, zero_if_unknown=provider == "openai" or self.config.use_custom_endpoint
+                model, entry, zero_if_unknown=provider != "anthropic" or self.config.use_custom_endpoint
             )
         except Exception:
             logger.exception("Failed to calculate model cost")
@@ -1675,7 +1675,11 @@ class AiAssistAgent:
             from .eval import capture_model_request
 
             status = self._active_query_diagnostics
-            if self.config.provider == "openai":
+            if self.config.provider in ("chatgpt", "responses"):
+                from .providers.responses import translate as translate_responses
+
+                request = translate_responses(self.config.provider == "chatgpt", **request)
+            elif self.config.provider == "openai":
                 from .providers.chat import translate
 
                 request = translate(**request)

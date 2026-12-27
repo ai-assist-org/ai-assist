@@ -26,6 +26,7 @@ pointers, not prose.
 
 | Change | Start in |
 |---|---|
+| Model APIs and ChatGPT sign-in | `ai_assist/providers/`, `ai_assist/config.py` |
 | Query loop, tool dispatch, caching | `ai_assist/agent.py` |
 | Tool result redirection / pagination | `ai_assist/tool_result_router.py` |
 | System prompt and per-query context | `ai_assist/system_prompt_builder.py` |

@@ -1,6 +1,6 @@
 # Getting Started
 
-Choose Anthropic Messages (the default) or OpenAI Chat Completions to
+Choose Anthropic Messages (the default), OpenAI Chat Completions, or the Responses API to
 use ai-assist with MCP servers, Agent Skills, and the knowledge graph.
 
 ## Prerequisites
@@ -93,8 +93,42 @@ cp .env.example .env   # then edit .env
     ```
 
 OpenAI and compatible endpoints must support streaming Chat Completions
-and function calls for agent tasks. Models that require the Responses API
-are unsupported. The `:no` suffix omits the reasoning effort parameter.
+and function calls for agent tasks when using `AI_ASSIST_PROVIDER=openai`.
+For an endpoint that supports the Responses API, set
+`AI_ASSIST_PROVIDER=responses` with the same API key and base URL settings.
+The `:no` suffix omits the reasoning effort parameter.
+
+## ChatGPT plan
+
+For an eligible account on a local installation, use
+[Sign in with ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source).
+Run the following commands in a terminal on the same host as your browser.
+Use the same `AI_ASSIST_CONFIG_DIR` as the instance you want to authorize.
+
+```bash
+uv run ai-assist /chatgpt-login
+uv run ai-assist /chatgpt-models
+```
+
+Approve plan usage in the browser. Choose a model from the list and edit
+your instance’s `.env`.
+
+```dotenv
+AI_ASSIST_PROVIDER=chatgpt
+AI_ASSIST_MODEL=your-listed-model-id
+```
+
+Replace old proxy aliases for every configured model. Review any explicit
+provider overrides before running `uv run ai-assist /doctor`. Queries and
+checks use your ChatGPT plan allowance. ChatGPT requests always go to
+OpenAI’s public Responses endpoint. The plan API does not accept an output
+token cap. Agent time and turn limits still apply.
+
+One registration is saved per instance. Keep its `chatgpt/session.json`
+private. ai-assist refreshes tokens on demand, including during scheduled
+work. If the session expires or is revoked, sign in again from a terminal.
+Run `uv run ai-assist /chatgpt-logout` to revoke the session and remove
+local tokens. The registration ID is retained for future sign-ins.
 
 ## Choose models by task
 

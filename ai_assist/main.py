@@ -11,7 +11,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 
 from .commands import get_command_suggestion, is_valid_cli_command, is_valid_interactive_command
-from .config import EFFORT_SETTINGS, EffortSetting, _split_model_effort, get_config, get_config_dir
+from .config import EFFORT_SETTINGS, PROVIDERS, EffortSetting, _split_model_effort, get_config, get_config_dir
 from .effort import effort_output_config
 from .identity import AssistantIdentity, Identity, UserIdentity, get_identity
 from .kg_queries import KnowledgeGraphQueries
@@ -812,6 +812,24 @@ async def main_async():
 
     setup_logging()
 
+    if sys.argv[1:] in (["/chatgpt-login"], ["/chatgpt-logout"], ["/chatgpt-models"]):
+        from .providers import subscription
+
+        directory = get_config_dir() / "chatgpt"
+        try:
+            if sys.argv[1] == "/chatgpt-login":
+                await subscription.login(directory)
+                print("ChatGPT plan authorized.")
+            elif sys.argv[1] == "/chatgpt-models":
+                print("\n".join(subscription.models(directory)))
+            else:
+                subscription.logout(directory)
+                print("ChatGPT signed out.")
+        except Exception:
+            logger.exception("ChatGPT authorization failed")
+            sys.exit("ChatGPT authorization failed. Check your network and plan permission.")
+        return
+
     # Rotate old trace and audit entries on startup (best-effort)
     try:
         from .audit import AuditLogger
@@ -863,9 +881,9 @@ async def main_async():
     config = get_config()
     if "--provider" in sys.argv:
         idx = sys.argv.index("--provider")
-        if idx + 1 >= len(sys.argv) or sys.argv[idx + 1] not in ("anthropic", "openai"):
-            sys.exit("--provider requires anthropic or openai")
-        config.provider = "openai" if sys.argv[idx + 1] == "openai" else "anthropic"
+        if idx + 1 >= len(sys.argv) or sys.argv[idx + 1] not in PROVIDERS:
+            sys.exit("--provider requires anthropic, openai, responses or chatgpt")
+        config.provider = PROVIDERS[sys.argv[idx + 1]]
         del sys.argv[idx : idx + 2]
     if model_override:
         model, model_effort = _split_model_effort(model_override)
@@ -926,11 +944,15 @@ async def main_async():
 
     needs_agent = command not in no_agent_commands
 
-    if needs_agent and config.provider == "openai" and not (config.openai_api_key or config.openai_base_url):
+    if (
+        needs_agent
+        and config.provider in ("openai", "responses")
+        and not (config.openai_api_key or config.openai_base_url)
+    ):
         sys.exit("Set OPENAI_API_KEY or OPENAI_BASE_URL")
     if (
         needs_agent
-        and config.provider != "openai"
+        and config.provider == "anthropic"
         and not config.anthropic_api_key
         and not config.vertex_project_id
         and not config.anthropic_base_url

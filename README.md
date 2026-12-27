@@ -118,6 +118,28 @@ takes precedence.
 Run `ai-assist /doctor` to send a cheap live query to every configured model and
 effort — and to the jev service when it is configured — and report which work.
 
+### ChatGPT plan
+
+For a local installation with an eligible ChatGPT account, sign in through
+your browser and list the model IDs available to that account.
+
+```bash
+ai-assist /chatgpt-login
+ai-assist /chatgpt-models
+```
+
+Set `AI_ASSIST_PROVIDER=chatgpt` and `AI_ASSIST_MODEL` to a listed ID in
+the instance’s `.env`. Replace any proxy aliases in tier and role settings.
+Run `ai-assist /doctor` to test the configured models. Requests count
+toward your plan. This provider uses OpenAI’s public Responses endpoint
+and ignores API key and gateway settings.
+
+Tokens are saved locally under the instance’s `chatgpt/` directory with
+owner-only file permissions. Keep that directory private and out of version
+control. Access tokens refresh on demand. Repeat sign-in if access is revoked.
+Use `ai-assist /chatgpt-logout` to revoke the session.
+See [Getting Started](docs/getting-started.md#chatgpt-plan) for details.
+
 ### OpenAI-compatible models
 
 Anthropic remains the default, including Vertex and custom Messages endpoints.
@@ -138,7 +160,7 @@ asks before clearing conversation history and switching. Finish background tasks
 Each provider has its own endpoint and credentials. The OpenAI client uses
 `OPENAI_API_KEY`, never the Anthropic key. Use only trusted endpoints. The gateway
 must support streaming Chat Completions and function calls for agent workflows.
-Models that require the Responses API are unsupported. Explicit prompt cache
+Use `AI_ASSIST_PROVIDER=responses` for the Responses API with the same key and API root. Explicit prompt cache
 breakpoints are specific to Anthropic. Chat Completions maps `:max` to `xhigh`.
 Use `:no` when a model rejects reasoning effort.
 

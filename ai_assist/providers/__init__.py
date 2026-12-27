@@ -61,6 +61,13 @@ def provider_for(config: Any, role: str) -> str:
 def client_for(agent: Any, role: str = "session") -> ModelProvider:
     config = agent.config
     provider = provider_for(config, role)
+    if provider in ("chatgpt", "responses"):
+        from .responses import ResponsesProvider
+
+        attr = "_" + provider + "_provider"
+        if getattr(agent, attr, None) is None:
+            setattr(agent, attr, ResponsesProvider(config, provider == "chatgpt"))
+        return getattr(agent, attr)
     if provider != "openai":
         if agent.anthropic is None:
             agent.anthropic = anthropic_client(config, Anthropic, AnthropicVertex)
