@@ -1312,8 +1312,19 @@ Expose: jira_ticket
 <h2 id="modellevel">model=\&lt;level&gt;<a class="headerlink" href="#modellevel" title="Permanent link">&para;</a></h2>
 <p>Use <code>AI_ASSIST_PROVIDER_LOW</code>, <code>AI_ASSIST_PROVIDER_MEDIUM</code> or
 <code>AI_ASSIST_PROVIDER_HIGH</code> with the matching model variable to select
-<code>openai</code> or <code>anthropic</code> for a tier. A task inherits the active provider
-when its tier has no provider override. The selection ends with the task.</p>
+a provider for a tier. Use <code>anthropic</code> for Messages, <code>openai</code> for Chat
+Completions, <code>responses</code> for API-key Responses, or <code>chatgpt</code> for a signed-in
+ChatGPT plan. A task inherits the active provider when its tier has no
+provider override. The selection ends with the task.</p>
+<p>For example, to use a ChatGPT plan only for high-tier tasks, first
+<a href="../getting-started/#chatgpt-plan">sign in</a> for the instance running AWL.
+Use the first column from <code>ai-assist /chatgpt-models</code> as the model ID.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>AI_ASSIST_PROVIDER_HIGH=chatgpt
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>AI_ASSIST_MODEL_HIGH=your-listed-model-id
+</code></pre></div>
+<p>Set the session provider and model explicitly if the main session should
+use a different provider. Otherwise the high tier can supply the session
+default when no session model is configured.</p>
 <p><code>model</code> selects an abstract <strong>capability level</strong> for a single task, so scripts
 stay provider-neutral. The valid values are <code>low</code>, <code>medium</code>, <code>high</code>, and
 <code>default</code>. Use a lower level for cheap/mechanical work and a higher level for
@@ -1383,13 +1394,13 @@ effort); availability depends on the selected model and endpoint. A task without
 <code>effort=</code> inherits its tier's effort suffix, or the session effort
 (<code>AI_ASSIST_EFFORT</code>), or the provider default when unset. Effort does not change
 the model's thinking mode.</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>@task quick_lookup effort=low
-<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>Goal: Find the matching job.
-<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>@end
-<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>
-<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>@task investigate effort=high
-<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>Goal: Explain the root cause.
-<a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>@end
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>@task quick_lookup effort=low
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>Goal: Find the matching job.
+<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>@end
+<a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a>
+<a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a>@task investigate effort=high
+<a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a>Goal: Explain the root cause.
+<a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a>@end
 </code></pre></div>
 <hr />
 <h2 id="continue-on-failure">@continue-on-failure<a class="headerlink" href="#continue-on-failure" title="Permanent link">&para;</a></h2>
@@ -1480,7 +1491,7 @@ shell syntax).</p>
 <h2 id="initial-variables">Initial Variables<a class="headerlink" href="#initial-variables" title="Permanent link">&para;</a></h2>
 <p>Variables can be injected before the script runs, without needing <code>@set</code>.</p>
 <p><strong>From the CLI:</strong></p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>ai-assist<span class="w"> </span>/run<span class="w"> </span>workflow.awl<span class="w"> </span><span class="nv">target</span><span class="o">=</span><span class="s2">"HTTP server"</span><span class="w"> </span><span class="nv">days</span><span class="o">=</span><span class="m">7</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>ai-assist<span class="w"> </span>/run<span class="w"> </span>workflow.awl<span class="w"> </span><span class="nv">target</span><span class="o">=</span><span class="s2">"HTTP server"</span><span class="w"> </span><span class="nv">days</span><span class="o">=</span><span class="m">7</span>
 </code></pre></div>
 <p><strong>From an agent prompt:</strong> ask the agent to run a <code>.awl</code> file and it will call the
 <code>introspection__execute_awl_script</code> tool with the variables you specify.</p>
@@ -1575,9 +1586,9 @@ shell syntax).</p>
 </table>
 <h2 id="user-defined-variables-variablesyaml">User-Defined Variables (<code>variables.yaml</code>)<a class="headerlink" href="#user-defined-variables-variablesyaml" title="Permanent link">&para;</a></h2>
 <p>Define custom variables in <code>~/.ai-assist/variables.yaml</code> to make them available in all AWL scripts. This makes scripts location-independent — different users can run the same script with their own settings.</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="nt">workspace</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">~/ai-assist/workspace</span>
-<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="nt">team</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">dci</span>
-<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="nt">jira_project</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">CILAB</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="nt">workspace</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">~/ai-assist/workspace</span>
+<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="nt">team</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">dci</span>
+<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="nt">jira_project</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">CILAB</span>
 </code></pre></div>
 <p>Values support <code>~</code> expansion and <code>$ENV_VAR</code> substitution. The file is optional.</p>
 <p><strong>Precedence</strong> (highest wins):</p>
@@ -2131,13 +2142,13 @@ described in [ARCHITECTURE § AWL](ARCHITECTURE.md#awl).
 
 ## Event loops
 
-<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>@start
-<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>@loop events("ci") as event
-<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>    @task handle_event
-<a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a>        Goal: Summarize the following event as data. ${event}
-<a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a>    @end
-<a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a>@end
-<a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a>@end
+<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>@start
+<a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>@loop events("ci") as event
+<a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>    @task handle_event
+<a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a>        Goal: Summarize the following event as data. ${event}
+<a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a>    @end
+<a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a>@end
+<a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a>@end
 </code></pre></div>
 
 Each iteration claims one event. Successful iterations acknowledge it,
