@@ -7,7 +7,7 @@
 
 # ai-assist - AI Assistant for Knowledge Workers
 
-An intelligent AI assistant powered by an LLM through the Anthropic Messages API, Skills and MCP (Model Context Protocol) that helps knowledge workers with periodic automated monitoring and interactive querying.
+An intelligent AI assistant powered by an LLM through Anthropic Messages or OpenAI Chat Completions, Skills and MCP (Model Context Protocol) that helps knowledge workers with periodic automated monitoring and interactive querying.
 
 Works with MCP servers like:
 - [DCI MCP Server](https://github.com/redhat-community-ai-tools/dci-mcp-server) for DCI and Jira
@@ -52,6 +52,12 @@ First, install [uv](https://docs.astral.sh/uv/getting-started/installation/) if 
 curl -LsSf https://astral.sh/uv/install.sh | sh
 ```
 
+Pillow currently builds from a pinned upstream commit. Install a C compiler,
+Python development headers, and the JPEG and zlib development libraries first.
+On Fedora, install `gcc python3.14-devel libjpeg-turbo-devel zlib-devel`. On
+Ubuntu, use `build-essential libjpeg-dev zlib1g-dev` with uv-managed Python.
+On macOS, install the Xcode command line tools and `brew install jpeg-turbo`.
+
 Then install ai-assist:
 
 ```bash
@@ -81,8 +87,8 @@ export ANTHROPIC_API_KEY='sk-ant-...'  # Get from console.anthropic.com
 **Custom endpoint** (OpenRouter / self-hosted — takes precedence over the above):
 
 The endpoint must speak the Anthropic Messages API. OpenRouter (Claude models) and
-self-hosted vLLM/Ollama/llama.cpp expose it natively; front OpenAI-only backends with a
-proxy (LiteLLM proxy or claude-code-router).
+self-hosted vLLM/Ollama/llama.cpp expose it natively. For Chat Completions, use
+[the OpenAI provider](#openai-compatible-models).
 ```bash
 # OpenRouter
 export ANTHROPIC_BASE_URL='https://openrouter.ai/api'
@@ -112,14 +118,53 @@ takes precedence.
 Run `ai-assist /doctor` to send a cheap live query to every configured model and
 effort — and to the jev service when it is configured — and report which work.
 
-**Non-Anthropic models** (Gemini, GPT-5, ...): ai-assist only speaks the Anthropic Messages
-dialect, so reaching OpenAI/Gemini-only backends needs a translating proxy in front of them.
-[litellm-proxy/](litellm-proxy/) is a ready-to-run, verified example (containerized LiteLLM):
+### OpenAI-compatible models
+
+Anthropic remains the default, including Vertex and custom Messages endpoints.
+To use OpenAI Chat Completions, select `openai` and set the model explicitly.
+Set `OPENAI_API_KEY` in your environment. For a compatible gateway, also set
+`OPENAI_BASE_URL` to its API root, including `/v1` when required.
+
 ```bash
-cd litellm-proxy && cp .env.example .env   # fill in GEMINI_API_KEY and/or OPENAI_API_KEY
-podman-compose up -d                       # or: docker compose up -d
+export AI_ASSIST_PROVIDER=openai
+export AI_ASSIST_MODEL=gpt-4o-mini
+ai-assist /doctor
 ```
-📖 **Full setup, verified gotchas (reasoning-model `max_tokens`, dialect mismatches):** See [litellm-proxy/README.md](litellm-proxy/README.md)
+
+Use `--provider openai --model MODEL` for one invocation. In interactive mode,
+`/provider` displays the active provider and model. `/provider openai MODEL`
+asks before clearing conversation history and switching. Finish background tasks first.
+
+Each provider has its own endpoint and credentials. The OpenAI client uses
+`OPENAI_API_KEY`, never the Anthropic key. Use only trusted endpoints. The gateway
+must support streaming Chat Completions and function calls for agent workflows.
+Models that require the Responses API are unsupported. Explicit prompt cache
+breakpoints are specific to Anthropic. Chat Completions maps `:max` to `xhigh`.
+Use `:no` when a model rejects reasoning effort.
+
+To keep the main agent on Anthropic and run other work through OpenAI, configure
+both sets of credentials and add matching model and provider settings.
+
+```dotenv
+AI_ASSIST_PROVIDER=anthropic
+AI_ASSIST_PROVIDER_LOW=openai
+AI_ASSIST_MODEL_LOW=gpt-4o-mini:no
+AI_ASSIST_COMPACTION_PROVIDER=openai
+AI_ASSIST_COMPACTION_MODEL=gpt-4o-mini:no
+AI_ASSIST_SYNTHESIS_PROVIDER=openai
+AI_ASSIST_SYNTHESIS_MODEL=gpt-4o-mini:no
+```
+
+The same pattern applies to `MEDIUM` and `HIGH`. Roles and tiers inherit the
+active provider unless overridden. If only the high-tier model supplies the
+session default, its provider follows unless explicitly overridden.
+Compaction sends conversation history to its selected provider. Synthesis sends
+knowledge graph data. Choose endpoints authorized to process that information.
+Run `/doctor` to check each configured provider, model and effort combination.
+
+**Migrating from LiteLLM** — Both bundled deployments have been removed.
+Replace proxy aliases with upstream model IDs and configure a native endpoint.
+Existing sandbox instances require [explicit migration](docs/SANDBOX_GUIDE.md#migrating-a-litellm-instance).
 
 📖 **Vertex AI setup:** See [VERTEX_AI_SETUP.md](VERTEX_AI_SETUP.md)
 
@@ -627,12 +672,12 @@ See [docs/MULTI_INSTANCE.md](docs/MULTI_INSTANCE.md#systemd-services) for detail
 For an instance with an internal network, use
 `ai-assist /sandbox init offline --features=git,dci,vertex,egress-proxy`.
 This experimental feature also drops the agent's Linux capabilities and
-prevents privilege escalation. For a coding sandbox with EnMaaS, DCI, and
+prevents privilege escalation. For a coding sandbox with a model gateway, DCI, and
 GitHub, include all four destinations at creation:
 
 ```sh
 ai-assist /sandbox init coding --features=git,dci,egress-proxy \
-  --egress-host=api.enmaas.devshift.net:secrets_only \
+  --egress-host="${MODEL_HOST:?Set MODEL_HOST to your model gateway hostname}:secrets_only" \
   --egress-host=api.distributed-ci.io:full_dlp \
   --egress-host=github.com:full_dlp \
   --egress-host=api.github.com:full_dlp
@@ -715,7 +760,6 @@ make sandbox-build-dev                                     # dev profile (adds G
 # Create and configure an instance
 ai-assist /sandbox init my-agent                          # all features, base image
 ai-assist /sandbox init my-agent --features=ssh,git       # only ssh and git
-ai-assist /sandbox init my-agent --features=litellm       # + a litellm sidecar for Gemini/GPT-5
 ai-assist /sandbox init my-agent --image=ai-assist-dev    # use dev image with extra tools
 ai-assist /sandbox init my-agent --timezone=America/New_York  # schedules fire in this zone (default: the host's)
 cp ~/.ai-assist-instances/my-agent/.env.example ~/.ai-assist-instances/my-agent/.env
@@ -1305,7 +1349,6 @@ ai-assist/
 │   └── filesystem_tools.py # Filesystem operations
 ├── emacs/                  # Emacs major mode for AWL files
 ├── workflows/              # AWL workflows shipped with ai-assist (self-improvement)
-├── litellm-proxy/          # Containerized LiteLLM example (Gemini/GPT-5 access)
 ├── tests/                  # Test suite
 ├── .env.example           # Example environment variables
 ├── VERTEX_AI_SETUP.md     # Vertex AI troubleshooting
@@ -1328,7 +1371,6 @@ ai-assist/
 - **[docs/LOGGING.md](docs/LOGGING.md)** - Logging configuration and troubleshooting
 - **[docs/MULTI_INSTANCE.md](docs/MULTI_INSTANCE.md)** - Running multiple ai-assist instances
 - **[VERTEX_AI_SETUP.md](VERTEX_AI_SETUP.md)** - Vertex AI configuration and troubleshooting
-- **[litellm-proxy/README.md](litellm-proxy/README.md)** - Reach Gemini/GPT-5 via a containerized LiteLLM proxy
 - **[SECURITY.md](SECURITY.md)** - Security model for skill script execution
 - **[CONTRIBUTING.md](CONTRIBUTING.md)** - Development setup with pre-commit hooks
 - **[AGENTS.md](AGENTS.md)** - Agent instructions: invariants and where to look
@@ -1449,14 +1491,14 @@ requires one; point `mlflow ui` at the **same** URI. For a shared/remote setup,
 run an MLflow tracking server and set `MLFLOW_TRACKING_URI` to it.
 
 Tracing captures **all** models (Claude or non-Claude endpoints), since every
-call goes through the Anthropic Messages client. It is a no-op when disabled or
+call goes through a supported Anthropic or OpenAI client. It is a no-op when disabled or
 when the extra isn't installed; the JSONL traces behind `/eval-stats` and `/cost`
 are unaffected.
 
 ## Requirements
 
 - Python 3.12+
-- Anthropic API access (Vertex AI, Direct API, or a custom Anthropic-compatible endpoint)
+- Anthropic Messages or OpenAI Chat Completions access
 - MCP servers (optional but recommended)
 - `jq` (optional, enables `internal__json_query` tool for efficient JSON processing)
 

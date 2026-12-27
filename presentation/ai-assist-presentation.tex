@@ -362,7 +362,7 @@ ai-assist
 \textbf{Tech Stack}
 \begin{itemize}\scriptsize
   \item Python 3.14+
-  \item Any Anthropic Messages API endpoint (Anthropic, Vertex AI, OpenRouter, vLLM / Ollama); other models through a LiteLLM proxy
+  \item Anthropic Messages and OpenAI Chat Completions, with provider selection per model role and AWL tier
   \item MCP (Model Context Protocol)
   \item SQLite + sqlite-vec (Knowledge Graph)
   \item prompt-toolkit + Rich (TUI)
@@ -374,7 +374,7 @@ ai-assist
 \begin{itemize}\scriptsize
   \item 38,100+ lines of production code
   \item 3,600+ tests across 166 test files
-  \item 19 core dependencies
+  \item 21 core dependencies
   \item Pre-commit hooks: black, ruff, mypy, bandit, pylint similarities, pytest, eval replay, portability, action pins, markdown links
   \item Durable event inbox with blocking AWL loops
   \item Comprehensive user documentation: \href{https://ai-assist-org.github.io/ai-assist/}{\texttt{ai-assist-org.github.io/ai-assist}}
@@ -1478,9 +1478,9 @@ for their sandbox.
 \begin{column}{0.48\textwidth}
 \textbf{\color{rhred}Per-Service Credential Isolation}
 \begin{itemize}\scriptsize
-  \item Each sidecar (MCP server, litellm proxy) in its own container
+  \item Each MCP server runs in its own container
   \item Credentials injected via compose, never on mounted filesystem
-  \item ai-assist never sees sidecar tokens -- e.g.\ real Gemini/OpenAI keys stay in litellm
+  \item ai-assist holds model credentials. MCP credentials stay in the sidecar.
   \item SSE transport between containers
 \end{itemize}
 
@@ -1488,7 +1488,7 @@ for their sandbox.
 \textbf{\color{rhred}Feature-Based Configuration}
 \begin{itemize}\scriptsize
   \item Default: \texttt{git,dci,vertex}
-  \item Opt-in: \texttt{ssh,gpg,gh,dbus,litellm}
+  \item Opt-in: \texttt{ssh,gpg,gh,dbus,web}
   \item \texttt{vertex} mounts only the ADC file, not \texttt{\textasciitilde/.config/gcloud}
   \item Read-only mounts for reference code, skills, or data
   \item Autonomous mode is container-only and explicit
@@ -1500,9 +1500,9 @@ for their sandbox.
 ai-assist /sandbox init pr-review \
   --features=ssh,git,gh,dci
 
-# Add Gemini/GPT-5 via a litellm sidecar
-ai-assist /sandbox init research \
-  --features=litellm
+# In the instance .env
+AI_ASSIST_PROVIDER=openai
+AI_ASSIST_MODEL=gpt-4o-mini:no
 
 # Run interactively or one-shot
 ai-assist /sandbox run pr-review /query \
@@ -1522,13 +1522,13 @@ ai-assist /sandbox service pr-review logs -f
   arr/.style={-{Stealth[length=3pt]}, thick, #1},
   scale=0.9, transform shape
 ]
-  \node[box=rhred] (agent) at (0,0) {ai-assist\\{\tiny ANTHROPIC\_KEY only}};
+  \node[box=rhred] (agent) at (0,0) {ai-assist\\{\tiny Model credentials}};
   \node[box=rhblue] (dci) at (-1.3,-1.1) {dci-mcp-server\\{\tiny DCI+Jira+GitHub}};
-  \node[box=rhteal] (litellm) at (1.3,-1.1) {litellm\\{\tiny Gemini+GPT-5, scoped keys}};
+  \node[box=rhteal] (provider) at (1.3,-1.1) {Model endpoint\\{\tiny Anthropic or OpenAI}};
   \draw[arr=rhteal] (agent) -- node[left,font=\fontsize{4}{5}\selectfont] {SSE} (dci);
-  \draw[arr=rhteal] (agent) -- node[right,font=\fontsize{4}{5}\selectfont] {HTTP} (litellm);
+  \draw[arr=rhteal] (agent) -- node[right,font=\fontsize{4}{5}\selectfont] {HTTPS} (provider);
   \node[draw=rhdarkgray, dashed, thick, rounded corners=3pt,
-    fit=(agent)(dci)(litellm), inner sep=4pt, label={[font=\fontsize{5}{6}\selectfont\sffamily]above:podman-compose stack}] {};
+    fit=(agent)(dci), inner sep=4pt, label={[font=\fontsize{5}{6}\selectfont\sffamily]above:podman-compose stack}] {};
 \end{tikzpicture}
 \end{column}
 \end{columns}
@@ -1573,7 +1573,7 @@ services:
   service/.style={draw=rhdarkgray, rounded corners, fill=rhlightgray,
     minimum height=8mm, inner xsep=3mm, align=center}]
   \node[service] (agent) {Agent};
-  \node[service, right=7mm of agent] (sidecars) {Enabled sidecars\\[-1pt]{\scriptsize DCI, LiteLLM}};
+  \node[service, right=7mm of agent] (sidecars) {Enabled sidecars\\[-1pt]{\scriptsize DCI MCP server}};
   \draw[{Stealth}-{Stealth}, rhteal, thick] (agent) -- (sidecars);
   \node[fit=(agent)(sidecars), inner sep=4mm, draw=rhteal, rounded corners,
     label=above:{\small Internal Compose network}] (bridge) {};

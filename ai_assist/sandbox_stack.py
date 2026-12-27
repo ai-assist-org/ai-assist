@@ -59,6 +59,7 @@ RESERVED_ENV_PREFIXES = (
     "GITLAB_",
     "GNUPGHOME",
     "JIRA_",
+    "OPENAI_",
     "LITELLM_",
     "OFFLINE_",
     "SSH_",
@@ -324,17 +325,25 @@ def apply_stacks(instance: Path) -> None:
     """
     from .sandbox import _build_compose
 
+    init_file = instance / INIT_RELATIVE_PATH
+    init = json.loads(init_file.read_text()) if init_file.is_file() else {}
+    manifest = instance / "compose.yaml"
+    services = yaml.safe_load(manifest.read_text()).get("services", {}) if manifest.is_file() else {}
+    if "litellm" in init.get("features", []) or "litellm" in services:
+        raise SystemExit(
+            f"Sandbox cannot start: {instance.name} uses the removed LiteLLM sidecar. "
+            "Create a new instance without litellm and configure AI_ASSIST_PROVIDER, "
+            "AI_ASSIST_MODEL and endpoint credentials explicitly. See the sandbox migration guide."
+        )
     state_file = instance / STATE_RELATIVE_PATH
     stacks = load_stacks(instance / "sandbox")
     if not stacks and not state_file.is_file():
         return
-    init_file = instance / INIT_RELATIVE_PATH
     if not init_file.is_file():
         raise SystemExit(
             f"Sandbox cannot start: {instance.name} predates dev stacks; recreate the instance "
             "so its init parameters are recorded"
         )
-    init = json.loads(init_file.read_text())
     rendered = render_stack(instance, stacks) if stacks else RenderedStack()
     image = init["image"]
     if rendered.packages or rendered.requirements:

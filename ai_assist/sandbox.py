@@ -31,7 +31,7 @@ logger = logging.getLogger(__name__)
 
 TEMPLATES_DIR = Path(__file__).parent / "sandbox_templates"
 
-ALL_FEATURES = {"ssh", "gpg", "git", "gh", "dci", "dbus", "litellm", "vertex", "web", "egress-proxy"}
+ALL_FEATURES = {"ssh", "gpg", "git", "gh", "dci", "dbus", "vertex", "web", "egress-proxy"}
 DEFAULT_FEATURES = {"git", "dci", "vertex"}
 # Features that widen what the sandbox can reach, read or do
 HOST_ACCESS_WARNINGS = {
@@ -125,6 +125,8 @@ def _build_compose(
     and are egress-guarded the same way when that feature is on — while its
     environment is exported to the ai-assist container.
     """
+    if "litellm" in features:
+        raise ValueError("LiteLLM was removed. Create a new instance with native provider settings.")
     volumes = [
         "./sandbox:/workspace:rw,z",
     ]
@@ -141,15 +143,24 @@ def _build_compose(
         "ANTHROPIC_API_KEY": "${ANTHROPIC_API_KEY:-}",
         "ANTHROPIC_VERTEX_PROJECT_ID": "${ANTHROPIC_VERTEX_PROJECT_ID:-}",
         "ANTHROPIC_VERTEX_REGION": "${ANTHROPIC_VERTEX_REGION:-}",
-        # Custom Anthropic-Messages-compatible endpoint (EnMaaS, OpenRouter, a
-        # local litellm proxy — see the "litellm" feature below, which wires
-        # these two automatically instead of reading them from .env).
         "ANTHROPIC_BASE_URL": "${ANTHROPIC_BASE_URL:-}",
         "AI_ASSIST_API_KEY": "${AI_ASSIST_API_KEY:-}",
         "AI_ASSIST_MODEL": "${AI_ASSIST_MODEL:-}",
         "AI_ASSIST_MODEL_MAX_TOKENS": "${AI_ASSIST_MODEL_MAX_TOKENS:-}",
         "AI_ASSIST_MODEL_CONTEXT_WINDOW": "${AI_ASSIST_MODEL_CONTEXT_WINDOW:-}",
     }
+    for suffix in (
+        "PROVIDER",
+        "SYNTHESIS_PROVIDER",
+        "COMPACTION_PROVIDER",
+        "SYNTHESIS_MODEL",
+        "COMPACTION_MODEL",
+        *(f"{kind}_{level}" for kind in ("MODEL", "PROVIDER") for level in ("LOW", "MEDIUM", "HIGH")),
+    ):
+        key = f"AI_ASSIST_{suffix}"
+        environment[key] = "${" + key + ":-}"
+    environment["OPENAI_API_KEY"] = "${OPENAI_API_KEY:-}"
+    environment["OPENAI_BASE_URL"] = "${OPENAI_BASE_URL:-}"
     if stack:
         environment.update(stack.env)
     if "web" not in features:
@@ -259,39 +270,6 @@ def _build_compose(
             "networks": ["mcp-net"],
         }
 
-    if "litellm" in features:
-        # Fronts non-Anthropic models (Gemini, OpenAI, ...) behind the same
-        # Anthropic-Messages dialect ai-assist already speaks, so the
-        # ai-assist container never sees real provider credentials — only
-        # this proxy's own key. See litellm-proxy/ at the repo root for the
-        # standalone (non-sandboxed) version of this same setup.
-        ai_assist_service.setdefault("depends_on", {})["litellm"] = {"condition": "service_healthy"}
-        ai_assist_service["environment"]["ANTHROPIC_BASE_URL"] = "http://litellm:4000"
-        ai_assist_service["environment"]["AI_ASSIST_API_KEY"] = "${LITELLM_MASTER_KEY:-}"
-        services["litellm"] = {
-            "image": "ghcr.io/berriai/litellm:main-latest",
-            "command": ["--config", "/app/config.yaml", "--port", "4000"],
-            "restart": "unless-stopped",
-            "volumes": ["./sandbox/.ai-assist/litellm_config.yaml:/app/config.yaml:ro,z"],
-            "environment": {
-                "GEMINI_API_KEY": "${GEMINI_API_KEY:-}",
-                "OPENAI_API_KEY": "${OPENAI_API_KEY:-}",
-                "LITELLM_MASTER_KEY": "${LITELLM_MASTER_KEY:-}",
-            },
-            "healthcheck": {
-                "test": [
-                    "CMD",
-                    "python3",
-                    "-c",
-                    "import socket; s=socket.socket(); s.settimeout(1); s.connect(('localhost',4000)); s.close()",
-                ],
-                "interval": "5s",
-                "timeout": "3s",
-                "retries": 10,
-            },
-            "networks": ["mcp-net"],
-        }
-
     networks = {"mcp-net": network}
     if egress_hosts and "egress-proxy" not in features:
         raise ValueError("--egress-host requires the egress-proxy feature")
@@ -377,12 +355,6 @@ def _write_mcp_servers(path: Path, features: set[str]) -> None:
     else:
         with open(path, "w") as f:
             yaml.dump({"servers": {}}, f, default_flow_style=False)
-
-
-def _write_litellm_config(path: Path, features: set[str]) -> None:
-    """Copy the litellm proxy config into the instance when the feature is enabled."""
-    if "litellm" in features:
-        shutil.copy2(TEMPLATES_DIR / "litellm_config.yaml", path)
 
 
 def _parse_features(feature_str: str | None) -> set[str]:
@@ -549,7 +521,6 @@ def sandbox_init(
         _allow_path(sandbox / ".ai-assist" / "allowed_paths.json", DCI_DOWNLOADS_PATH)
     _write_command_env(sandbox / ".ai-assist" / "command_env.json", features)
     _write_mcp_servers(sandbox / ".ai-assist" / "mcp_servers.yaml", features)
-    _write_litellm_config(sandbox / ".ai-assist" / "litellm_config.yaml", features)
 
     shutil.copy2(TEMPLATES_DIR / ".env.example", instance / ".env.example")
 
@@ -649,7 +620,19 @@ def sandbox_run(name: str, mode_args: list[str]) -> None:
     _check_inspection_files(instance, declared)
     service_keys = {key for service in declared.values() for key in service.get("environment", {})}
     compose_env = os.environ.copy()
-    for key, value in dotenv_values(env_file).items():
+    for key in (
+        "OPENAI_API_KEY",
+        "OPENAI_BASE_URL",
+        "AI_ASSIST_PROVIDER",
+        "AI_ASSIST_PROVIDER_LOW",
+        "AI_ASSIST_PROVIDER_MEDIUM",
+        "AI_ASSIST_PROVIDER_HIGH",
+        "AI_ASSIST_COMPACTION_PROVIDER",
+        "AI_ASSIST_SYNTHESIS_PROVIDER",
+    ):
+        compose_env.pop(key, None)
+    instance_env = dotenv_values(env_file)
+    for key, value in instance_env.items():
         if key in service_keys and value is not None and key not in {"HOME", "PATH"}:
             compose_env[key] = value
 

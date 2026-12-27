@@ -8,6 +8,7 @@ import re
 import shlex
 import sys
 import threading
+from collections.abc import Awaitable, Callable
 from datetime import datetime
 from pathlib import Path
 from typing import Any, cast
@@ -34,6 +35,7 @@ from .identity import get_identity
 from .knowledge_graph import KnowledgeGraph
 from .main import reset_terminal_title, set_terminal_title
 from .prompt_utils import extract_prompt_messages
+from .providers import client_for
 from .skill_performance import SkillPerformanceStore
 from .state import StateManager
 from .tui import AiAssistCompleter, format_tool_display_name
@@ -989,7 +991,7 @@ async def tui_interactive_mode(agent: AiAssistAgent, state_manager: StateManager
             try:
                 summary, facts = await asyncio.to_thread(
                     conversation_memory.summarize_and_extract,
-                    agent.anthropic,
+                    client_for(agent, "compaction"),
                     model,
                     old,
                     effort=agent._effort_for("compaction"),
@@ -1024,7 +1026,7 @@ async def tui_interactive_mode(agent: AiAssistAgent, state_manager: StateManager
             try:
                 _summary, facts = await asyncio.to_thread(
                     conversation_memory.summarize_and_extract,
-                    agent.anthropic,
+                    client_for(agent, "compaction"),
                     model,
                     exchanges,
                     effort=agent._effort_for("compaction"),
@@ -1435,6 +1437,15 @@ async def tui_interactive_mode(agent: AiAssistAgent, state_manager: StateManager
                         continue
 
                 # Handle commands
+                if user_input.lower() == "/provider" or user_input.lower().startswith("/provider "):
+                    if bg_manager.list_tasks("running") and len(user_input.split()) > 1:
+                        console.print("[yellow]Finish background tasks before switching providers.[/yellow]")
+                    elif await switch_provider(user_input, agent, console, session.prompt_async):
+                        conversation_memory.clear()
+                        conversation_context.clear()
+                        state_manager.save_conversation_context("last_interactive_session", {"messages": []})
+                    continue
+
                 if user_input.lower() == "/model" or user_input.lower().startswith("/model "):
                     await handle_model_effort_command(user_input, agent, console)
                     continue
@@ -1642,7 +1653,7 @@ async def tui_interactive_mode(agent: AiAssistAgent, state_manager: StateManager
                 model = agent._model_for("compaction")
                 _summary, facts = await asyncio.to_thread(
                     conversation_memory.summarize_and_extract,
-                    agent.anthropic,
+                    client_for(agent, "compaction"),
                     model,
                     list(conversation_memory.exchanges),
                     effort=agent._effort_for("compaction"),
@@ -1722,6 +1733,37 @@ async def handle_status_command(state_manager: StateManager, console: Console, a
             for name, status in sorted(mcp_status.items()):
                 console.print(f"  [cyan]{name}:[/cyan] {status}")
     console.print()
+
+
+async def switch_provider(
+    user_input: str, agent: AiAssistAgent, console: Console, ask: Callable[[str], Awaitable[str]]
+) -> bool:
+    config = agent.config
+    parts = user_input.split()
+    if len(parts) == 1:
+        console.print(f"Provider: {config.provider} ({config.model})")
+        return False
+    if len(parts) != 3 or parts[1] not in ("anthropic", "openai"):
+        console.print("Usage: /provider anthropic|openai model")
+        return False
+    provider = parts[1]
+    if provider == "openai" and not (config.openai_api_key or config.openai_base_url):
+        console.print("Set OPENAI_API_KEY or OPENAI_BASE_URL first.")
+        return False
+    if provider == "anthropic" and not (
+        config.anthropic_api_key or config.vertex_project_id or config.anthropic_base_url
+    ):
+        console.print("Configure Anthropic credentials or an endpoint first.")
+        return False
+    answer = await ask(f"Clear this conversation and switch to {provider} ({parts[2]})? [y/N] ")
+    if answer.strip().lower() not in {"y", "yes"}:
+        return False
+    model, effort = _split_model_effort(parts[2])
+    config.provider = "openai" if provider == "openai" else "anthropic"
+    config.model = model or parts[2]
+    config.effort = config.model_default_effort = effort
+    console.print(f"Using {config.provider} ({config.model}).")
+    return True
 
 
 async def handle_model_effort_command(user_input: str, agent: AiAssistAgent, console: Console) -> None:

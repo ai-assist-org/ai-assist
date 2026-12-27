@@ -59,7 +59,7 @@ ai-assist /sandbox service my-instance remove
 | `git` | yes | `~/.gitconfig` (read-only) |
 | `dci` | yes | the DCI MCP server sidecar (holds the DCI credentials) |
 | `vertex` | yes | `~/.config/gcloud/application_default_credentials.json` for Vertex AI |
-| `litellm` | no | a litellm proxy sidecar instead of direct provider access |
+| Native model provider | yes | Configure the model API in the instance `.env`. See [migration](../docs/SANDBOX_GUIDE.md#migrating-a-litellm-instance). |
 | `ssh` | no | `~/.ssh` and your SSH agent: it can log in wherever your keys can |
 | `gpg` | no | your GnuPG keyring |
 | `gh` | no | your GitHub CLI config and `GITHUB_TOKEN` |

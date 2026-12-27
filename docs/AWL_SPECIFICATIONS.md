@@ -168,6 +168,11 @@ Expose: jira_ticket
 
 ## model=\<level\>
 
+Use `AI_ASSIST_PROVIDER_LOW`, `AI_ASSIST_PROVIDER_MEDIUM` or
+`AI_ASSIST_PROVIDER_HIGH` with the matching model variable to select
+`openai` or `anthropic` for a tier. A task inherits the active provider
+when its tier has no provider override. The selection ends with the task.
+
 `model` selects an abstract **capability level** for a single task, so scripts
 stay provider-neutral. The valid values are `low`, `medium`, `high`, and
 `default`. Use a lower level for cheap/mechanical work and a higher level for

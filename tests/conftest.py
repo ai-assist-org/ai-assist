@@ -48,6 +48,14 @@ def isolate_llm_env(monkeypatch):
     from changing which model/endpoint tests resolve to.
     """
     for var in (
+        "AI_ASSIST_PROVIDER",
+        "AI_ASSIST_PROVIDER_LOW",
+        "AI_ASSIST_PROVIDER_MEDIUM",
+        "AI_ASSIST_PROVIDER_HIGH",
+        "AI_ASSIST_COMPACTION_PROVIDER",
+        "AI_ASSIST_SYNTHESIS_PROVIDER",
+        "OPENAI_API_KEY",
+        "OPENAI_BASE_URL",
         "ANTHROPIC_BASE_URL",
         "ANTHROPIC_VERTEX_PROJECT_ID",
         "ANTHROPIC_VERTEX_REGION",

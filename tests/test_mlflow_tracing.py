@@ -260,3 +260,12 @@ async def test_query_streaming_closed_early_leaves_clean_state(tmp_path):
     assert agent._query_depth == 0  # depth restored despite early close
     assert agent._mlflow_root_span is None  # root span reference cleared
     assert not any(event.name == "exception" for event in captured_span.events)
+
+
+def test_openai_tracing() -> None:
+    fake, _ = _fake_mlflow()
+    with patch.dict("sys.modules", {"mlflow": fake}):
+        assert mt.setup_mlflow(
+            _config(provider="openai", enable_mlflow=True, mlflow_tracking_uri="http://localhost:5000")
+        )
+    fake.openai.autolog.assert_called_once()

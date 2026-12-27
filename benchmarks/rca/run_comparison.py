@@ -2,20 +2,19 @@
 """Compare models on the DCI /redhat/rca root-cause-analysis task.
 
 Runs the same real-world RCA prompt sequentially against each candidate model
-(EnMaaS-hosted Claude/GLM models, OpenAI via litellm-proxy, etc.), then scores
+configured in models.yaml, then scores
 each resulting report with an LLM judge using the rubric from dci-mcp-server's
 own tests/test_rca_eval.py.
 
 Usage:
     python run_comparison.py --job-id <dci_job_id> \
-        --models enmaas-opus-5-5,enmaas-sonnet-5-5,openai-gpt-5
+        --models vertex-opus-4-8,openai-gpt-5
 
 Prerequisites:
     - ~/.aut2/mcp_servers.yaml configured with working `redhat`/`tpci` servers
       (real DCI/Jira/GitHub credentials), same as interactive ai-assist use.
     - Credentials for whichever models.yaml entries you select (e.g.
-      ENMAAS_API_KEY in your shell, litellm-proxy running locally for
-      openai-gpt-5 — see litellm-proxy/README.md).
+      OPENAI_API_KEY for openai-gpt-5).
     - A working default Anthropic credential (ANTHROPIC_API_KEY or Vertex ADC)
       in your ambient shell env, used only for judging reports — independent
       of the models under test.
@@ -54,6 +53,9 @@ DEFAULT_JOB_ID = "d47dd2ec-253e-4fe6-838c-952966b2bdff"
 # Env vars that select the LLM provider/model; reset and reapplied per model run
 # so each candidate gets a clean, isolated AiAssistConfig.from_env().
 PROVIDER_ENV_KEYS = [
+    "AI_ASSIST_PROVIDER",
+    "OPENAI_API_KEY",
+    "OPENAI_BASE_URL",
     "ANTHROPIC_BASE_URL",
     "ANTHROPIC_API_KEY",
     "AI_ASSIST_API_KEY",
@@ -66,11 +68,12 @@ PROVIDER_ENV_KEYS = [
 
 def _apply_model_env(model_env: dict) -> dict:
     """Clear provider env vars, apply model_env (${VAR} expanded), return prior values."""
-    previous = {k: os.environ.get(k) for k in PROVIDER_ENV_KEYS}
+    source = os.environ.copy()
+    previous = {k: source.get(k) for k in PROVIDER_ENV_KEYS}
     for k in PROVIDER_ENV_KEYS:
         os.environ.pop(k, None)
     for key, raw_value in model_env.items():
-        value = string.Template(raw_value).safe_substitute(os.environ)
+        value = string.Template(raw_value).safe_substitute(source)
         if "${" in value:
             raise SystemExit(f"Missing required env var to resolve {key}={raw_value!r}")
         os.environ[key] = value

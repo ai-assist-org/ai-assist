@@ -378,8 +378,54 @@ def _env_role_effort(var: str) -> EffortSetting | None:
     return _split_model_effort(os.getenv(var))[1]
 
 
+ProviderName = Literal["anthropic", "openai"]
+
+
+def _default_provider() -> ProviderName:
+    return cast(
+        ProviderName,
+        os.getenv("AI_ASSIST_PROVIDER")
+        or (
+            not os.getenv("AI_ASSIST_MODEL")
+            and os.getenv("AI_ASSIST_MODEL_HIGH")
+            and os.getenv("AI_ASSIST_PROVIDER_HIGH")
+        )
+        or "anthropic",
+    )
+
+
 class AiAssistConfig(BaseModel):
     """Main ai-assist configuration"""
+
+    openai_base_url: str | None = Field(default_factory=lambda: os.getenv("OPENAI_BASE_URL") or None)
+    openai_api_key: str | None = Field(default_factory=lambda: os.getenv("OPENAI_API_KEY") or None, repr=False)
+    provider: ProviderName = Field(default_factory=_default_provider, validate_default=True)
+    tier_providers: dict[str, ProviderName] = Field(
+        default_factory=lambda: {
+            level: cast(ProviderName, value)
+            for level in ("low", "medium", "high")
+            if (value := os.getenv(f"AI_ASSIST_PROVIDER_{level.upper()}"))
+        },
+        validate_default=True,
+    )
+    synthesis_provider: ProviderName | None = Field(
+        default_factory=lambda: cast(ProviderName | None, os.getenv("AI_ASSIST_SYNTHESIS_PROVIDER") or None),
+        validate_default=True,
+    )
+    compaction_provider: ProviderName | None = Field(
+        default_factory=lambda: cast(ProviderName | None, os.getenv("AI_ASSIST_COMPACTION_PROVIDER") or None),
+        validate_default=True,
+    )
+
+    @model_validator(mode="after")
+    def validate_providers(self) -> AiAssistConfig:
+        for role in ("compaction", "synthesis"):
+            if getattr(self, f"{role}_provider") and not getattr(self, f"{role}_model"):
+                raise ValueError(f"Set AI_ASSIST_{role.upper()}_MODEL with the provider")
+        for level in self.tier_providers:
+            if level not in self.model_tiers:
+                raise ValueError(f"Set AI_ASSIST_MODEL_{level.upper()} with the provider")
+        return self
 
     anthropic_api_key: str = Field(default_factory=lambda: os.getenv("ANTHROPIC_API_KEY", ""))
 
@@ -388,7 +434,7 @@ class AiAssistConfig(BaseModel):
     vertex_region: str | None = Field(default_factory=lambda: os.getenv("ANTHROPIC_VERTEX_REGION"))
 
     # Custom Anthropic-Messages-compatible endpoint (OpenRouter, self-hosted vLLM/Ollama/llama.cpp,
-    # or a proxy like LiteLLM/claude-code-router). Takes precedence over Vertex and direct API key.
+    # or an operator-managed gateway). Takes precedence over Vertex and direct API key.
     anthropic_base_url: str | None = Field(default_factory=lambda: os.getenv("ANTHROPIC_BASE_URL"))
     # Generic API key for custom endpoints (falls back to anthropic_api_key).
     llm_api_key: str | None = Field(default_factory=lambda: os.getenv("AI_ASSIST_API_KEY"))

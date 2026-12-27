@@ -12,9 +12,9 @@ hide:
 
 ### AI Assistant for Knowledge Workers
 
-An intelligent AI assistant powered by an LLM through the Anthropic Messages
-API, Skills and MCP (Model Context Protocol) that helps knowledge workers with
-periodic automated monitoring and interactive querying.
+Automate workflows, monitor events, and query MCP tools with Anthropic
+Messages or OpenAI Chat Completions. You can also
+[connect a compatible endpoint](getting-started.md#configure-authentication).
 
 [Get Started](getting-started.md){ .md-button .md-button--primary }
 [View on GitHub](https://github.com/ai-assist-org/ai-assist){ .md-button }
@@ -29,8 +29,8 @@ periodic automated monitoring and interactive querying.
 
     ---
 
-    Uses an LLM via the Anthropic Messages API for intelligent analysis, with
-    abstract model tiers (low / medium / high) selectable per task.
+    Choose a default provider and model, then
+    [assign different models to specific tasks](getting-started.md#choose-models-by-task).
 
 -   🔌 **MCP Integration**
 

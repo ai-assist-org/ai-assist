@@ -4,7 +4,8 @@ import asyncio
 import json
 import logging
 import re
-from contextlib import nullcontext
+from collections.abc import Iterator
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -91,6 +92,20 @@ class RuntimeLimits:
 
 
 AWL_MODEL_LEVELS: tuple[str, ...] = ("low", "medium", "high", "default")
+
+
+@contextmanager
+def _model_scope(agent: Any, level: str | None, model: str, effort: str | None) -> Iterator[None]:
+    if hasattr(type(agent), "model_scope"):
+        with agent.model_scope(level, model, effort):
+            yield
+        return
+    saved = agent.config.model, getattr(agent.config, "effort", None)
+    try:
+        agent.config.model, agent.config.effort = model, effort
+        yield
+    finally:
+        agent.config.model, agent.config.effort = saved
 
 
 def _resolve_model_level(level: str | None, tiers: dict[str, str], default_model: str) -> str:
@@ -619,10 +634,7 @@ class AWLRuntime:
             try:
                 max_turns = task.max_tool_calls or self._limits.max_tool_calls
                 saved_model = self._agent.config.model
-                saved_effort = getattr(self._agent.config, "effort", None)
                 resolved_model, resolved_effort = resolve_tier(self._agent.config, task.model, task.effort)
-                self._agent.config.model = resolved_model
-                self._agent.config.effort = resolved_effort
                 if resolved_model != saved_model:
                     logger.info(
                         "AWL task '%s' using model level '%s': %s",
@@ -634,7 +646,10 @@ class AWLRuntime:
                 previous_result_state = self._agent.task_result_tool.begin()
                 stopped_early: QueryIncompleteError | None = None
                 try:
-                    with self._audit_task_context(task.task_id):
+                    with (
+                        _model_scope(self._agent, task.model, resolved_model, resolved_effort),
+                        self._audit_task_context(task.task_id),
+                    ):
                         with command_timeout_budget(task.command_timeout, task.max_time):
                             response = await self._agent.query(
                                 prompt,
@@ -650,8 +665,6 @@ class AWLRuntime:
                 finally:
                     reported = self._agent.task_result_tool.end(previous_result_state)
                     self._revoke_task_commands(*task_commands)
-                    self._agent.config.model = saved_model
-                    self._agent.config.effort = saved_effort
             finally:
                 self._agent.on_inner_execution = prev_inner
 

@@ -120,7 +120,7 @@ that matches this guide:
 
 - `github.com` and `api.github.com` with `full_dlp` (credentials and internal
   identifiers are scanned).
-- `api.enmaas.devshift.net` with `secrets_only`.
+- The configured model gateway with `secrets_only`.
 - `api.distributed-ci.io` with `full_dlp`.
 - The Zuul log gateway used by DCI triage, with `full_dlp`.
 - `redhat.atlassian.net` with no body inspection, restricted by
@@ -152,7 +152,7 @@ If you do not want the example policy, list destinations explicitly instead.
 These are mutually exclusive with `--egress-policy`:
 
 ```bash
---egress-host=api.enmaas.devshift.net:secrets_only \
+--egress-host="${MODEL_HOST:?Set MODEL_HOST to your model gateway hostname}:secrets_only" \
 --egress-host=api.distributed-ci.io:full_dlp \
 --egress-host=github.com:full_dlp \
 --egress-host=api.github.com:full_dlp
@@ -261,7 +261,8 @@ Fill in the sections that match your setup:
 | Variable | Reaches | Purpose |
 |---|---|---|
 | `ANTHROPIC_API_KEY`, `ANTHROPIC_VERTEX_PROJECT_ID`, `ANTHROPIC_VERTEX_REGION` | `ai-assist` only | Model authentication |
-| `ANTHROPIC_BASE_URL`, `AI_ASSIST_API_KEY`, `AI_ASSIST_MODEL` | `ai-assist` only | Anthropic-compatible endpoint such as EnMaaS |
+| `AI_ASSIST_PROVIDER`, `OPENAI_BASE_URL`, `OPENAI_API_KEY` | `ai-assist` only | Set in the instance `.env` for OpenAI Chat Completions. |
+| `ANTHROPIC_BASE_URL`, `AI_ASSIST_API_KEY`, `AI_ASSIST_MODEL` | `ai-assist` only | Anthropic-compatible endpoint |
 | `DCI_CLIENT_ID`, `DCI_API_SECRET`, `DCI_CS_URL` | `dci-mcp-server` only | DCI API |
 | `JIRA_EMAIL`, `JIRA_API_TOKEN`, `JIRA_URL` | `dci-mcp-server` only | Jira reads through the DCI sidecar |
 | `JIRA_WRITE_ENABLED` | `dci-mcp-server` only | Leave `false` unless Jira writes are intended |
@@ -277,7 +278,7 @@ The example policy uses `required_sources` to allow only `dci-mcp-server` to
 reach `redhat.atlassian.net`. Jira tool calls therefore go through the sidecar,
 which is why the Jira credentials belong in the DCI section.
 
-If you use `ANTHROPIC_BASE_URL` for EnMaaS, also allow that exact host in the
+If you use `ANTHROPIC_BASE_URL` for a gateway, also allow that exact host in the
 policy and set `AI_ASSIST_MODEL` to the model the endpoint expects. Inspected
 destinations must use HTTPS.
 
@@ -673,3 +674,26 @@ ai-assist /sandbox delete coding-agent
   workflow needs.
 - Run `/security` before an autonomous workflow and review
   `audit/egress.jsonl` afterwards.
+
+## Migrating a LiteLLM instance
+
+The bundled LiteLLM sidecar and standalone proxy have been removed.
+Existing sandbox instances that declare the sidecar refuse startup before
+stack rendering. Their files and credentials remain unchanged.
+
+1. Stop the old instance and disable its scheduled service. Keep its workspace
+   and configuration until the replacement is verified.
+2. Create a new instance under a new name with the same required features
+   except `litellm`. Reapply mounts, stack settings and egress policy.
+3. Set `AI_ASSIST_PROVIDER=openai`, `AI_ASSIST_MODEL` to an upstream model ID,
+   and `OPENAI_BASE_URL` to the Chat Completions API root including `/v1`.
+   For Anthropic Messages, use `AI_ASSIST_PROVIDER=anthropic` and the existing
+   Anthropic settings. Replace proxy aliases for every configured role and tier.
+4. Direct access makes the selected model key available to the agent container.
+   Use a scoped key in the new instance's `.env` only if that is acceptable.
+   If upstream keys must remain isolated, configure an operator-managed gateway
+   and provide only its client credential. Do not reuse `LITELLM_MASTER_KEY`.
+   Update the operator's egress policy for the selected gateway and review
+   source restrictions that previously required the sidecar.
+5. Run `/doctor` inside the replacement instance, test a workflow, then
+   migrate the needed workspace data and reinstall any scheduled service.

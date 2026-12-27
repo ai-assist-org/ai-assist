@@ -486,10 +486,12 @@ def _doctor_model_checks(agent: AiAssistAgent) -> list[tuple[str, str, str | Non
         if getattr(config, f"{role}_model"):
             checks.append((role, agent._model_for(role), agent._effort_for(role)))
 
-    merged: dict[tuple[str, str | None], list[str]] = {}
+    from .providers import provider_for
+
+    merged: dict[tuple[str, str, str | None], list[str]] = {}
     for label, model, effort in checks:
-        merged.setdefault((model, effort), []).append(label)
-    return [(", ".join(labels), model, effort) for (model, effort), labels in merged.items()]
+        merged.setdefault((provider_for(config, label), model, effort), []).append(label)
+    return [(", ".join(labels), model, effort) for (_, model, effort), labels in merged.items()]
 
 
 async def run_doctor(agent: AiAssistAgent) -> int:
@@ -505,18 +507,22 @@ async def run_doctor(agent: AiAssistAgent) -> int:
     print("\nai-assist doctor — checking configured models")
     print("=" * 50)
     failures = 0
+    from .providers import client_for, provider_for
+
     for labels, model, effort in _doctor_model_checks(agent):
+        role = labels.split(", ")[0]
+        provider = provider_for(agent.config, role)
         output_config = effort_output_config(effort)
         # Only show an effort when one is actually sent ('no'/unset send nothing).
         suffix = f" (effort={effort})" if output_config else ""
         try:
-            agent.anthropic.messages.create(
+            client_for(agent, role).messages.create(
                 model=model,
                 max_tokens=16,
                 messages=[{"role": "user", "content": "ping"}],
                 **output_config,
             )
-            print(f"  ✅ {labels:20s} {model}{suffix}")
+            print(f"  ✅ {labels:20s} {model}{suffix} [{provider}]")
         except Exception as e:  # noqa: BLE001 - report every failure, don't abort the sweep
             failures += 1
             message = getattr(e, "message", None) or str(e)
@@ -855,6 +861,12 @@ async def main_async():
         del sys.argv[idx : idx + 2]
 
     config = get_config()
+    if "--provider" in sys.argv:
+        idx = sys.argv.index("--provider")
+        if idx + 1 >= len(sys.argv) or sys.argv[idx + 1] not in ("anthropic", "openai"):
+            sys.exit("--provider requires anthropic or openai")
+        config.provider = "openai" if sys.argv[idx + 1] == "openai" else "anthropic"
+        del sys.argv[idx : idx + 2]
     if model_override:
         model, model_effort = _split_model_effort(model_override)
         config.model = model or model_override
@@ -914,7 +926,15 @@ async def main_async():
 
     needs_agent = command not in no_agent_commands
 
-    if needs_agent and not config.anthropic_api_key and not config.vertex_project_id and not config.anthropic_base_url:
+    if needs_agent and config.provider == "openai" and not (config.openai_api_key or config.openai_base_url):
+        sys.exit("Set OPENAI_API_KEY or OPENAI_BASE_URL")
+    if (
+        needs_agent
+        and config.provider != "openai"
+        and not config.anthropic_api_key
+        and not config.vertex_project_id
+        and not config.anthropic_base_url
+    ):
         print("\n" + "=" * 60)
         print("ERROR: No LLM credentials configured")
         print("=" * 60)
@@ -936,8 +956,8 @@ async def main_async():
         print("     export ANTHROPIC_BASE_URL='https://openrouter.ai/api'  # or http://localhost:11434")
         print("     export AI_ASSIST_API_KEY='your-key'  # e.g. OpenRouter key, or 'ollama' placeholder")
         print("     export AI_ASSIST_MODEL='anthropic/claude-sonnet-4.6'  # provider-specific model id")
-        print("   • Endpoint must speak the Anthropic Messages API. For OpenAI-only backends,")
-        print("     front them with a proxy (LiteLLM proxy or claude-code-router).")
+        print("   • For Chat Completions set AI_ASSIST_PROVIDER=openai, OPENAI_API_KEY,")
+        print("     AI_ASSIST_MODEL and optionally OPENAI_BASE_URL.")
         print("\nFor more info, see: https://docs.anthropic.com/")
         print("=" * 60 + "\n")
         sys.exit(1)

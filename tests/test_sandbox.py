@@ -53,22 +53,21 @@ async def test_init_static_egress_from_cli(tmp_path, monkeypatch):
 
 
 def test_static_egress_resolves_sandbox_names_without_external_dns():
-    compose = _build_compose({"egress-proxy", "dci", "litellm"}, egress_hosts=["model.example.org"])
+    compose = _build_compose({"egress-proxy", "dci"}, egress_hosts=["model.example.org"])
     configure_egress_subnet(compose, "10.89.1.0/28", "test")
     services = compose["services"]
     proxy = services["egress-proxy"]
     proxy_ip = proxy["networks"]["mcp-net"]["ipv4_address"]
-    for name in ("ai-assist", "litellm", "dci-mcp-server"):
+    for name in ("ai-assist", "dci-mcp-server"):
         owner = services[name + "-network"]
         assert f"model.example.org:{proxy_ip}" in owner["extra_hosts"]
         assert f"egress-proxy:{proxy_ip}" in owner["extra_hosts"]
         assert f"{name}:" + owner["networks"]["mcp-net"]["ipv4_address"] in proxy["extra_hosts"]
         assert "extra_hosts" not in services[name]
         assert owner["environment"]["DNS_NAMES"] == "[]"
-        if name != "litellm":
-            assert services[name]["userns_mode"] == f"container:{owner['container_name']}"
-            assert owner["userns_mode"].startswith("keep-id")
-            assert services[name]["cap_drop"] == ["ALL"]
+        assert services[name]["userns_mode"] == f"container:{owner['container_name']}"
+        assert owner["userns_mode"].startswith("keep-id")
+        assert services[name]["cap_drop"] == ["ALL"]
     assert compose["networks"]["mcp-net"]["internal"] is True
     with pytest.raises(ValueError):
         configure_egress_subnet(compose, "10.89.1.0/30", "test")
@@ -147,12 +146,16 @@ class TestBuildCompose:
     def test_run_uses_instance_model(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("AI_ASSIST_INSTANCES_DIR", str(tmp_path))
         monkeypatch.setenv("AI_ASSIST_MODEL", "outer")
+        monkeypatch.setenv("OPENAI_API_KEY", "outer")
+        monkeypatch.setenv("AI_ASSIST_PROVIDER", "openai")
         sandbox_init("inner", features=set())
         (tmp_path / "inner/.env").write_text("AI_ASSIST_MODEL=inner\n")
         with patch("ai_assist.sandbox.subprocess.run") as run:
             sandbox_run("inner", ["/query", "hello"])
         launch = next(call for call in run.call_args_list if "run" in call.args[0])
         assert launch.kwargs["env"]["AI_ASSIST_MODEL"] == "inner"
+        assert "OPENAI_API_KEY" not in launch.kwargs["env"]
+        assert "AI_ASSIST_PROVIDER" not in launch.kwargs["env"]
 
     def test_only_relay_has_upstream(self) -> None:
         compose = _build_compose({"egress-proxy", "dci"}, egress_hosts=["model.example.org"])
@@ -164,9 +167,9 @@ class TestBuildCompose:
             assert list(services[f"{name}-network"]["networks"]) == ["mcp-net"]
 
     def test_all_workloads_can_reach_internal_peers(self) -> None:
-        services = _build_compose({"egress-proxy", "dci", "litellm"})["services"]
-        expected = {"ai-assist", "dci-mcp-server", "litellm", "egress-proxy"}
-        for name in ("ai-assist", "dci-mcp-server", "litellm"):
+        services = _build_compose({"egress-proxy", "dci"})["services"]
+        expected = {"ai-assist", "dci-mcp-server", "egress-proxy"}
+        for name in ("ai-assist", "dci-mcp-server"):
             peers = services[f"{name}-network"]["environment"]["INTERNAL_PEERS"]
             assert set(json.loads(peers)) == expected
 
@@ -223,12 +226,12 @@ class TestBuildCompose:
         assert "internal" not in compose["networks"]["mcp-net"]
 
     def test_egress_proxy_is_opt_in(self) -> None:
-        compose = _build_compose({"egress-proxy", "dci", "litellm"})
+        compose = _build_compose({"egress-proxy", "dci"})
         assert compose["services"]["dci-mcp-server"]["environment"]["UV_NO_SYNC"] == "1"
         assert compose["networks"]["mcp-net"]["internal"] is True
         assert all(
             compose["services"][name]["network_mode"] == f"service:{name}-network"
-            for name in ("ai-assist", "litellm", "dci-mcp-server")
+            for name in ("ai-assist", "dci-mcp-server")
         )
         assert compose["services"]["ai-assist"]["security_opt"] == ["no-new-privileges:true"]
         assert compose["services"]["ai-assist"]["cap_drop"] == ["ALL"]
@@ -311,24 +314,7 @@ class TestBuildCompose:
         assert "ANTHROPIC_API_KEY" not in env
         assert "SSH_AUTH_SOCK" not in env
 
-    def test_litellm_adds_sidecar_service(self):
-        compose = _build_compose({"litellm"})
-        assert "litellm" in compose["services"]
-        assert "depends_on" in compose["services"]["ai-assist"]
-        assert compose["services"]["ai-assist"]["depends_on"]["litellm"] == {"condition": "service_healthy"}
-
-    def test_no_litellm_no_sidecar(self):
-        compose = _build_compose(set())
-        assert "litellm" not in compose["services"]
-        assert "depends_on" not in compose["services"]["ai-assist"]
-
-    def test_litellm_wires_anthropic_base_url(self):
-        compose = _build_compose({"litellm"})
-        env = compose["services"]["ai-assist"]["environment"]
-        assert env["ANTHROPIC_BASE_URL"] == "http://litellm:4000"
-        assert env["AI_ASSIST_API_KEY"] == "${LITELLM_MASTER_KEY:-}"
-
-    def test_no_litellm_anthropic_base_url_from_env(self):
+    def test_anthropic_base_url_from_env(self):
         """Without the feature, ANTHROPIC_BASE_URL/AI_ASSIST_API_KEY pass through
         from the host .env instead (e.g. for EnMaaS/OpenRouter directly)."""
         compose = _build_compose(set())
@@ -336,26 +322,10 @@ class TestBuildCompose:
         assert env["ANTHROPIC_BASE_URL"] == "${ANTHROPIC_BASE_URL:-}"
         assert env["AI_ASSIST_API_KEY"] == "${AI_ASSIST_API_KEY:-}"
 
-    def test_litellm_sidecar_has_no_ai_credentials(self):
-        compose = _build_compose(ALL_FEATURES)
-        env = compose["services"]["litellm"]["environment"]
-        assert "ANTHROPIC_API_KEY" not in env
-        assert "SSH_AUTH_SOCK" not in env
-
-    def test_litellm_sidecar_has_own_credentials(self):
-        compose = _build_compose({"litellm"})
-        env = compose["services"]["litellm"]["environment"]
-        assert env["GEMINI_API_KEY"] == "${GEMINI_API_KEY:-}"
-        assert env["OPENAI_API_KEY"] == "${OPENAI_API_KEY:-}"
-        assert env["LITELLM_MASTER_KEY"] == "${LITELLM_MASTER_KEY:-}"
-
-    def test_dci_and_litellm_combine_depends_on(self):
-        """Regression test: dci's depends_on assignment must not clobber
-        litellm's (or vice versa) when both sidecar features are enabled."""
-        compose = _build_compose({"dci", "litellm"})
+    def test_dci_health_dependency(self) -> None:
+        compose = _build_compose({"dci"})
         depends_on = compose["services"]["ai-assist"]["depends_on"]
         assert depends_on["dci-mcp-server"] == {"condition": "service_healthy"}
-        assert depends_on["litellm"] == {"condition": "service_healthy"}
 
 
 class TestRefreshDestinations:
@@ -462,8 +432,8 @@ class TestTimezone:
 
     def test_timezone_applies_to_every_container(self):
         """They share files and their logs are read side by side: one clock for all."""
-        services = _build_compose({"dci", "litellm"}, timezone="America/New_York")["services"]
-        assert set(services) == {"ai-assist", "dci-mcp-server", "litellm"}
+        services = _build_compose({"dci"}, timezone="America/New_York")["services"]
+        assert set(services) == {"ai-assist", "dci-mcp-server"}
         for name, service in services.items():
             assert service["environment"]["TZ"] == "America/New_York", name
 
@@ -583,22 +553,6 @@ class TestSandboxInit:
         for _server_name, server_config in data["servers"].items():
             assert "env" not in server_config or not server_config["env"]
             assert "url" in server_config
-
-    def test_litellm_config_copied_when_feature_enabled(self, tmp_path):
-        with patch.dict("os.environ", {"AI_ASSIST_INSTANCES_DIR": str(tmp_path)}):
-            sandbox_init("with-litellm", features={"litellm"})
-
-        config = tmp_path / "with-litellm" / "sandbox" / ".ai-assist" / "litellm_config.yaml"
-        assert config.exists()
-        data = yaml.safe_load(config.read_text())
-        assert "model_list" in data
-
-    def test_litellm_config_not_copied_without_feature(self, tmp_path):
-        with patch.dict("os.environ", {"AI_ASSIST_INSTANCES_DIR": str(tmp_path)}):
-            sandbox_init("no-litellm", features=set())
-
-        config = tmp_path / "no-litellm" / "sandbox" / ".ai-assist" / "litellm_config.yaml"
-        assert not config.exists()
 
     def test_gh_feature_lets_commands_see_github_token(self, tmp_path):
         with patch.dict("os.environ", {"AI_ASSIST_INSTANCES_DIR": str(tmp_path)}):
@@ -859,3 +813,23 @@ class TestSandboxService:
         assert "command" not in compose["services"]["ai-assist"]
         assert compose["services"]["ai-assist"]["stdin_open"] is True
         assert compose["services"]["ai-assist"]["tty"] is True
+
+
+@pytest.mark.parametrize("legacy_source", ["init", "compose"])
+def test_legacy_proxy_requires_migration(tmp_path: Path, legacy_source: str) -> None:
+    from ai_assist.sandbox_stack import apply_stacks
+
+    init = {"features": ["litellm"] if legacy_source == "init" else []}
+    compose = {"services": {"litellm": {}} if legacy_source == "compose" else {}}
+    (tmp_path / "init.json").write_text(json.dumps(init))
+    manifest = tmp_path / "compose.yaml"
+    manifest.write_text(yaml.safe_dump(compose))
+    with pytest.raises(SystemExit, match="LiteLLM"):
+        apply_stacks(tmp_path)
+    assert yaml.safe_load(manifest.read_text()) == compose
+
+
+def test_removed_proxy_feature() -> None:
+    assert "litellm" not in ALL_FEATURES
+    with pytest.raises(ValueError, match="LiteLLM"):
+        _build_compose({"litellm"})
