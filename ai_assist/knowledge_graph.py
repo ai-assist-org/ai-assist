@@ -742,6 +742,8 @@ class KnowledgeGraph:
         metadata: dict | None = None,
         valid_from: datetime | None = None,
         confidence: float = 1.0,
+        *,
+        valid_to: datetime | None = None,
     ) -> str:
         """Insert a knowledge entity (preference, lesson, context, rationale)
 
@@ -752,6 +754,7 @@ class KnowledgeGraph:
             metadata: Additional context (tags, source, etc.)
             valid_from: When this became true (defaults to now)
             confidence: Agent's confidence (0.0-1.0)
+            valid_to: When this stops being true (None if valid indefinitely)
 
         Returns:
             Entity ID
@@ -778,17 +781,29 @@ class KnowledgeGraph:
             cursor.execute(
                 """
                 UPDATE entities
-                SET data = ?, valid_from = ?, tx_from = ?, tx_to = NULL
+                SET data = ?, valid_from = ?, valid_to = ?, tx_from = ?, tx_to = NULL
                 WHERE id = ?
             """,
-                (json.dumps(data), valid_from.isoformat(), now.isoformat(), entity_id),
+                (
+                    json.dumps(data),
+                    valid_from.isoformat(),
+                    valid_to.isoformat() if valid_to else None,
+                    now.isoformat(),
+                    entity_id,
+                ),
             )
             text = self._entity_text_repr(entity_type, data, valid_from)
             self._embed_and_store(entity_id, text, entity_type)
             self._maybe_commit()
         else:
             # insert_entity already handles embedding for non-tool_result types
-            self.insert_entity(entity_id=entity_id, entity_type=entity_type, data=data, valid_from=valid_from)
+            self.insert_entity(
+                entity_id=entity_id,
+                entity_type=entity_type,
+                data=data,
+                valid_from=valid_from,
+                valid_to=valid_to,
+            )
 
         return entity_id
 
@@ -817,16 +832,20 @@ class KnowledgeGraph:
             List of dicts with entity_id, key, content, metadata, timestamps
         """
         query = """
-            SELECT id, entity_type, data, valid_from, tx_from
+            SELECT id, entity_type, data, valid_from, valid_to, tx_from
             FROM entities
             WHERE tx_to IS NULL
         """
 
         params: list[str | int | float] = []
 
+        now_iso = datetime.now().isoformat()
         if not include_future:
             query += " AND valid_from <= ?"
-            params.append(datetime.now().isoformat())
+            params.append(now_iso)
+
+        query += " AND (valid_to IS NULL OR valid_to > ?)"
+        params.append(now_iso)
 
         if entity_type:
             query += " AND entity_type = ?"
@@ -856,7 +875,7 @@ class KnowledgeGraph:
 
         results = []
         for row in cursor.fetchall():
-            entity_id, entity_type, data_json, valid_from, tx_from = row
+            entity_id, entity_type, data_json, valid_from, valid_to, tx_from = row
             data = json.loads(data_json)
 
             results.append(
@@ -867,6 +886,7 @@ class KnowledgeGraph:
                     "content": data.get("content"),
                     "metadata": data.get("metadata", {}),
                     "valid_from": valid_from,
+                    "valid_to": valid_to,
                     "learned_at": tx_from,
                 }
             )
@@ -1099,7 +1119,7 @@ class KnowledgeGraph:
         over_fetch = limit * 3
         collect_limit = over_fetch if rerank_on else limit
         sql = """
-            SELECT v.entity_id, v.distance, e.entity_type, e.data, e.valid_from, e.tx_from
+            SELECT v.entity_id, v.distance, e.entity_type, e.data, e.valid_from, e.valid_to, e.tx_from
             FROM vec_embeddings v
             JOIN entities e ON v.entity_id = e.id
             WHERE v.embedding MATCH ? AND k = ?
@@ -1109,6 +1129,8 @@ class KnowledgeGraph:
         if not include_future:
             sql += " AND e.valid_from <= ?"
             params.append(datetime.now().isoformat())
+        sql += " AND (e.valid_to IS NULL OR e.valid_to > ?)"
+        params.append((valid_from_after or datetime.now()).isoformat())
         if valid_from_after:
             sql += " AND e.valid_from >= ?"
             params.append(valid_from_after.isoformat())
@@ -1123,7 +1145,7 @@ class KnowledgeGraph:
         skipped_conf = 0
         skipped_score = 0
         for row in rows:
-            entity_id, distance, entity_type, data_json, valid_from, tx_from = row
+            entity_id, distance, entity_type, data_json, valid_from, valid_to, tx_from = row
             # Convert L2 distance to similarity score (0-1) for normalized vectors
             score = max(0.0, 1.0 - distance * distance / 2.0)
             if entity_types and entity_type not in entity_types:
@@ -1172,6 +1194,7 @@ class KnowledgeGraph:
                     "content": content,
                     "metadata": data.get("metadata", {}),
                     "valid_from": valid_from,
+                    "valid_to": valid_to,
                     "learned_at": tx_from,
                     "score": score,
                 }
@@ -1219,7 +1242,7 @@ class KnowledgeGraph:
         try:
             sql = """
                 SELECT f.entity_id, f.entity_type, f.content, rank,
-                       e.data, e.valid_from, e.tx_from
+                       e.data, e.valid_from, e.valid_to, e.tx_from
                 FROM entity_fts f
                 JOIN entities e ON f.entity_id = e.id
                 WHERE entity_fts MATCH ?
@@ -1230,6 +1253,11 @@ class KnowledgeGraph:
                 placeholders = ",".join("?" for _ in entity_types)
                 sql += f" AND f.entity_type IN ({placeholders})"  # nosec B608
                 param_list.extend(entity_types)
+            if not include_future:
+                sql += " AND e.valid_from <= ?"
+                param_list.append(datetime.now().isoformat())
+            sql += " AND (e.valid_to IS NULL OR e.valid_to > ?)"
+            param_list.append((valid_from_after or datetime.now()).isoformat())
             if valid_from_after:
                 sql += " AND e.valid_from >= ?"
                 param_list.append(valid_from_after.isoformat())
@@ -1246,7 +1274,7 @@ class KnowledgeGraph:
 
         results = []
         for row in rows:
-            entity_id, entity_type, _content, rank, data_json, valid_from, tx_from = row
+            entity_id, entity_type, _content, rank, data_json, valid_from, valid_to, tx_from = row
             data = json.loads(data_json)
             vf = datetime.fromisoformat(valid_from) if isinstance(valid_from, str) else valid_from
             content = data.get("content") or self._entity_text_repr(entity_type, data, vf)
@@ -1258,6 +1286,7 @@ class KnowledgeGraph:
                     "content": content,
                     "metadata": data.get("metadata", {}),
                     "valid_from": valid_from,
+                    "valid_to": valid_to,
                     "learned_at": tx_from,
                     "score": min(1.0, -rank / 10.0) if rank else 0.5,
                 }

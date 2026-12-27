@@ -815,3 +815,180 @@ def test_get_access_stats_stale(kg):
     stats = kg.get_access_stats(stale_days=7)
     stale_ids = [e["entity_id"] for e in stats["stale_entries"]]
     assert "user_preference:old_pref" in stale_ids
+
+
+def test_search_knowledge_excludes_expired(kg):
+    """Knowledge whose valid_to has passed must not surface as current"""
+    kg.insert_knowledge("user_preference", "editor", "User prefers vim")
+    kg.insert_knowledge("user_preference", "theme", "User prefers a dark theme")
+    kg.update_entity("user_preference:editor", valid_to=datetime.now() - timedelta(days=1))
+
+    results = kg.search_knowledge(entity_type="user_preference")
+    keys = [r["key"] for r in results]
+    assert "editor" not in keys
+    assert "theme" in keys
+
+
+def test_search_knowledge_expired_still_visible_to_temporal_queries(kg):
+    """Expired knowledge stays queryable at the valid time it was true"""
+    kg.insert_knowledge("user_preference", "editor", "User prefers vim", valid_from=datetime.now() - timedelta(days=3))
+    kg.update_entity("user_preference:editor", valid_to=datetime.now() - timedelta(days=1))
+
+    past = datetime.now() - timedelta(days=2)
+    snapshot = kg.query_valid_at(past, entity_type="user_preference")
+    assert [e.id for e in snapshot] == ["user_preference:editor"]
+    assert kg.get_entity("user_preference:editor") is not None
+
+
+def test_semantic_search_excludes_expired(kg):
+    """Semantic recall must not return knowledge past its valid_to"""
+    kg.insert_knowledge("user_preference", "editor", "User prefers the vim editor")
+    kg.insert_knowledge("lesson_learned", "editor_lesson", "Configure the vim editor with tabs")
+    kg.update_entity("user_preference:editor", valid_to=datetime.now() - timedelta(days=1))
+
+    results = kg.semantic_search("vim editor")
+    ids = [r["entity_id"] for r in results]
+    assert "user_preference:editor" not in ids
+    assert "lesson_learned:editor_lesson" in ids
+
+
+def test_keyword_search_excludes_expired(kg):
+    """Keyword search must not return knowledge past its valid_to"""
+    kg.insert_knowledge("user_preference", "editor", "User prefers the vim editor")
+    kg.update_entity("user_preference:editor", valid_to=datetime.now() - timedelta(days=1))
+
+    results = kg.keyword_search("vim")
+    assert all(r["entity_id"] != "user_preference:editor" for r in results)
+
+
+def test_keyword_search_respects_include_future(kg):
+    """Future-dated knowledge is hidden by default and shown with include_future"""
+    future = datetime.now() + timedelta(days=30)
+    kg.insert_knowledge("project_context", "berlin_trip", "Conference in Berlin", valid_from=future)
+
+    default = kg.keyword_search("Berlin")
+    assert all(r["entity_id"] != "project_context:berlin_trip" for r in default)
+
+    with_future = kg.keyword_search("Berlin", include_future=True)
+    assert any(r["entity_id"] == "project_context:berlin_trip" for r in with_future)
+
+
+def test_semantic_search_window_includes_expired_overlap(kg):
+    """A temporal window query still matches facts that ended inside the window"""
+    kg.insert_knowledge(
+        "project_context",
+        "berlin_march",
+        "User was in Berlin during March",
+        valid_from=datetime(2026, 3, 1),
+    )
+    kg.update_entity("project_context:berlin_march", valid_to=datetime(2026, 3, 10))
+
+    results = kg.semantic_search(
+        "Berlin",
+        include_future=True,
+        valid_from_after=datetime(2026, 3, 1),
+        valid_from_before=datetime(2026, 4, 1),
+    )
+    assert any(r["entity_id"] == "project_context:berlin_march" for r in results)
+
+
+def test_insert_knowledge_upsert_resets_valid_to(kg):
+    """Re-saving knowledge over an expired entry makes it valid again"""
+    kg.insert_knowledge("user_preference", "editor", "User prefers vim")
+    kg.update_entity("user_preference:editor", valid_to=datetime.now() - timedelta(days=1))
+
+    kg.insert_knowledge("user_preference", "editor", "User prefers neovim")
+
+    entity = kg.get_entity("user_preference:editor")
+    assert entity is not None
+    assert entity.valid_to is None
+    assert "neovim" in entity.data["content"]
+    keys = [r["key"] for r in kg.search_knowledge(entity_type="user_preference")]
+    assert "editor" in keys
+
+
+def test_insert_knowledge_with_valid_to(kg):
+    """insert_knowledge stores a bounded validity window"""
+    valid_from = datetime.now() - timedelta(days=1)
+    valid_to = datetime.now() + timedelta(days=1)
+    kg.insert_knowledge("user_preference", "berlin", "User is in Berlin", valid_from=valid_from, valid_to=valid_to)
+
+    entity = kg.get_entity("user_preference:berlin")
+    assert entity is not None
+    assert entity.valid_to == valid_to
+
+
+def test_insert_knowledge_upsert_replaces_valid_to(kg):
+    """Upserting with valid_to stores the new window; without it, clears it"""
+    kg.insert_knowledge(
+        "user_preference",
+        "berlin",
+        "User is in Berlin",
+        valid_to=datetime.now() + timedelta(days=1),
+    )
+    kg.insert_knowledge(
+        "user_preference",
+        "berlin",
+        "User is in Berlin",
+        valid_to=datetime.now() + timedelta(days=3),
+    )
+    assert kg.get_entity("user_preference:berlin").valid_to > datetime.now() + timedelta(days=2)
+
+    kg.insert_knowledge("user_preference", "berlin", "User is in Berlin")
+    assert kg.get_entity("user_preference:berlin").valid_to is None
+
+
+def test_search_knowledge_returns_temporal_fields(kg):
+    """Search results carry valid_from and valid_to for valid-time reasoning"""
+    valid_from = datetime.now() - timedelta(days=1)
+    valid_to = datetime.now() + timedelta(days=5)
+    kg.insert_entity(
+        entity_type="user_preference",
+        entity_id="user_preference:berlin",
+        data={"key": "berlin", "content": "User is in Berlin", "metadata": {}},
+        valid_from=valid_from,
+    )
+    kg.update_entity("user_preference:berlin", valid_to=valid_to)
+
+    results = kg.search_knowledge(entity_type="user_preference")
+    assert len(results) == 1
+    assert results[0]["valid_from"] == valid_from.isoformat()
+    assert results[0]["valid_to"] == valid_to.isoformat()
+
+
+def test_semantic_search_returns_temporal_fields(kg):
+    """Semantic search results carry valid_from and valid_to"""
+    valid_from = datetime.now() - timedelta(days=1)
+    valid_to = datetime.now() + timedelta(days=5)
+    kg.insert_entity(
+        entity_type="project_context",
+        entity_id="project_context:berlin_trip",
+        data={"key": "berlin_trip", "content": "User is visiting the Berlin office", "metadata": {}},
+        valid_from=valid_from,
+    )
+    kg.update_entity("project_context:berlin_trip", valid_to=valid_to)
+
+    results = kg.semantic_search("Berlin")
+    assert any(r["entity_id"] == "project_context:berlin_trip" for r in results)
+    match = next(r for r in results if r["entity_id"] == "project_context:berlin_trip")
+    assert match["valid_from"] == valid_from.isoformat()
+    assert match["valid_to"] == valid_to.isoformat()
+
+
+def test_keyword_search_returns_temporal_fields(kg):
+    """Keyword search results carry valid_from and valid_to"""
+    valid_from = datetime.now() - timedelta(days=1)
+    valid_to = datetime.now() + timedelta(days=5)
+    kg.insert_entity(
+        entity_type="project_context",
+        entity_id="project_context:berlin_trip",
+        data={"key": "berlin_trip", "content": "User is visiting the Berlin office", "metadata": {}},
+        valid_from=valid_from,
+    )
+    kg.update_entity("project_context:berlin_trip", valid_to=valid_to)
+
+    results = kg.keyword_search("Berlin")
+    assert any(r["entity_id"] == "project_context:berlin_trip" for r in results)
+    match = next(r for r in results if r["entity_id"] == "project_context:berlin_trip")
+    assert match["valid_from"] == valid_from.isoformat()
+    assert match["valid_to"] == valid_to.isoformat()

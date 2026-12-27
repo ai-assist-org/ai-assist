@@ -101,6 +101,59 @@ class TestSaveKnowledge:
         assert entity is not None
         assert entity.valid_from > datetime.now()
 
+    async def test_save_with_valid_to(self, knowledge_tools, kg):
+        """Save knowledge with a bounded validity window"""
+        valid_from = (datetime.now() - timedelta(days=1)).isoformat()
+        valid_to = (datetime.now() + timedelta(days=1)).isoformat()
+        result = await knowledge_tools.save_knowledge(
+            entity_type="project_context",
+            key="berlin_trip",
+            content="User is in Berlin",
+            valid_from=valid_from,
+            valid_to=valid_to,
+        )
+
+        assert "Saved" in result
+        assert "valid until" in result
+        entity = kg.get_entity("project_context:berlin_trip")
+        assert entity is not None
+        assert entity.valid_to is not None
+
+        data = json.loads(await knowledge_tools.search_knowledge(entity_type="project_context"))
+        assert data["count"] == 1
+        assert data["results"][0]["valid_to"] == valid_to
+
+    async def test_save_with_expired_window_is_not_current(self, knowledge_tools, kg):
+        """A bounded save whose window has passed is stored but not current"""
+        valid_from = (datetime.now() - timedelta(days=5)).isoformat()
+        valid_to = (datetime.now() - timedelta(days=1)).isoformat()
+        await knowledge_tools.save_knowledge(
+            entity_type="project_context",
+            key="berlin_trip",
+            content="User was in Berlin",
+            valid_from=valid_from,
+            valid_to=valid_to,
+        )
+
+        data = json.loads(await knowledge_tools.search_knowledge(entity_type="project_context"))
+        assert data["count"] == 0
+        assert kg.get_entity("project_context:berlin_trip") is not None
+
+    async def test_save_rejects_inverted_window(self, knowledge_tools, kg):
+        """valid_to before valid_from is refused instead of stored"""
+        valid_from = (datetime.now() + timedelta(days=5)).isoformat()
+        valid_to = (datetime.now() + timedelta(days=1)).isoformat()
+        result = await knowledge_tools.save_knowledge(
+            entity_type="project_context",
+            key="berlin_trip",
+            content="User is in Berlin",
+            valid_from=valid_from,
+            valid_to=valid_to,
+        )
+
+        assert result.startswith("Error:")
+        assert kg.get_entity("project_context:berlin_trip") is None
+
 
 class TestSearchKnowledge:
     """Test searching knowledge"""
@@ -327,6 +380,44 @@ class TestExpireKnowledge:
         data = json.loads(result)
 
         assert data["error"] == "not_found"
+
+    async def test_save_after_expire_revives_entry(self, knowledge_tools, kg):
+        """Re-saving knowledge over an expired entry makes it current again"""
+        await knowledge_tools.save_knowledge("user_preference", "editor", "Uses vim")
+        await knowledge_tools.expire_knowledge("user_preference:editor", "no_longer_valid")
+        await knowledge_tools.save_knowledge("user_preference", "editor", "Uses neovim")
+
+        entity = kg.get_entity("user_preference:editor")
+        assert entity is not None
+        assert entity.valid_to is None
+
+        results = kg.search_knowledge(entity_type="user_preference")
+        assert [r["content"] for r in results] == ["Uses neovim"]
+
+    async def test_expired_knowledge_not_returned_by_search(self, knowledge_tools, kg):
+        """Knowledge expired with no_longer_valid disappears from search"""
+        await knowledge_tools.save_knowledge("user_preference", "editor", "Uses vim")
+        await knowledge_tools.expire_knowledge("user_preference:editor", "no_longer_valid")
+
+        result = await knowledge_tools.search_knowledge(entity_type="user_preference")
+        data = json.loads(result)
+        assert data["count"] == 0
+
+    async def test_search_returns_temporal_fields(self, knowledge_tools, kg):
+        """Search results expose valid_from/valid_to for valid-time reasoning"""
+        future = (datetime.now() + timedelta(days=10)).isoformat()
+        await knowledge_tools.save_knowledge(
+            "project_context", "berlin_trip", "Conference in Berlin", valid_from=future
+        )
+
+        result = await knowledge_tools.search_knowledge(entity_type="project_context", include_future=True)
+        data = json.loads(result)
+
+        assert data["count"] == 1
+        entry = data["results"][0]
+        assert entry["key"] == "berlin_trip"
+        assert entry["valid_from"] == future
+        assert entry["valid_to"] is None
 
 
 class TestUserPreferenceConfirmation:
