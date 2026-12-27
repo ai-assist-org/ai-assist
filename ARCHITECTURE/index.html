@@ -1924,6 +1924,17 @@ unique claim receipt. Consumers rescan on watchdog signals and periodically
 recover expired claims. Acknowledgement moves claims to <code>done/</code> and exhausted
 ordinary events go to <code>dead/</code>. This provides at-least-once delivery independently
 of workflow checkpointing and named task triggers.</p>
+<p>Publishing with a <code>coalesce_key</code> gives pending events latest-wins semantics:
+same-keyed events still waiting in <code>inbox/</code> are removed once the new event
+lands, so a burst of updates for the same subject collapses into its newest
+representative. Events already claimed into <code>processing/</code> are never touched —
+a crash can only leave a duplicate to process, never a lost event.</p>
+<p>External producers (a sidecar container sharing only the events directory)
+publish without a model or credentials:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>some-event-source<span class="w"> </span><span class="p">|</span><span class="w"> </span>ai-assist<span class="w"> </span>/events<span class="w"> </span>publish<span class="w"> </span>--channel<span class="w"> </span>ci<span class="w"> </span><span class="o">[</span>--root<span class="w"> </span>&lt;config-dir&gt;<span class="o">]</span><span class="w"> </span><span class="o">[</span>--coalesce-key<span class="w"> </span>&lt;key&gt;<span class="o">]</span>
+</code></pre></div>
+<p><code>--root</code> selects the configuration directory holding the <code>events/</code> tree; it
+defaults to the agent's own configuration directory.</p>
 
 
 
