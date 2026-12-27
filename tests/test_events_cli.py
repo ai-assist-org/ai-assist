@@ -1,6 +1,7 @@
 """Tests for the /events publish CLI entrypoint."""
 
 import json
+import os
 
 from ai_assist.main import events_publish_command
 
@@ -43,3 +44,30 @@ def test_publish_rejects_invalid_json(tmp_path):
 
 def test_publish_rejects_non_object_json(tmp_path):
     assert _publish(tmp_path, ["--channel", "ci"], "[1, 2]") == 1
+
+
+def test_publish_needs_no_config_dir(tmp_path):
+    """The producer entrypoint must not touch the default config directory.
+
+    A hardened sidecar container shares only the events directory; the CLI
+    dispatches before any config dir is created (incident: the daily-update
+    host's github-stream container could not create /root/.ai-assist).
+    """
+    import subprocess
+    import sys
+
+    home = tmp_path / "home"
+    home.mkdir(mode=0o500)
+    root = tmp_path / "events-config"
+    result = subprocess.run(
+        [sys.executable, "-m", "ai_assist.main", "/events", "publish", "--channel", "ci", "--root", str(root)],
+        input='{"n": 1}',
+        capture_output=True,
+        text=True,
+        env={**os.environ, "HOME": str(home)},
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert not (home / ".ai-assist").exists()
+    inbox = root / "events" / "ci" / "inbox"
+    assert len(list(inbox.glob("*.json"))) == 1

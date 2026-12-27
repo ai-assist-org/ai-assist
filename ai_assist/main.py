@@ -974,6 +974,12 @@ async def main_async():
         print(get_command_suggestion(f"/{command}", is_interactive=False))
         sys.exit(1)
 
+    if command == "events":
+        # The external producer entrypoint touches no agent state: dispatch
+        # before any config directory is created, so it works in hardened
+        # sidecar containers that only share the events directory.
+        sys.exit(events_publish_command(sys.argv[2:], sys.stdin.read()))
+
     runtime_mode = command if command in {"monitor", "query", "run"} else "interactive"
     if session_flag_used and runtime_mode != "interactive":
         print("Error: --session is only valid with /interactive (or the default interactive mode)")
@@ -1148,8 +1154,6 @@ async def main_async():
                         owner = MCPServerLease.current_owner(lease_dir / f"{name}.json")
                         print(f"{name:20s}: {format_lease_owner(owner) if owner else 'not held'}")
                 print()
-            elif command == "events":
-                sys.exit(events_publish_command(sys.argv[2:], sys.stdin.read()))
             elif command == "clear-cache":
                 removed = state_manager.cleanup_expired_cache()
                 print(f"Cleared {removed} expired cache entries")
