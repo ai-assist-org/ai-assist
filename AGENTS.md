@@ -17,6 +17,7 @@ pointers, not prose.
 | Eval, check judges | `make test-eval` |
 | Eval, LLM judges | `make test-eval-full` |
 | Eval replay (offline, no key) | `make test-eval-replay` |
+| Personal assistant scenarios (offline) | `uv run python benchmarks/personal-assistant/run_comparison.py` |
 | Record eval cassettes | `make eval-record` |
 | All hooks | `pre-commit run -a` |
 | Sandbox images | `make sandbox-build` / `make sandbox-build-dev` |

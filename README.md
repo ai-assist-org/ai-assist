@@ -1423,6 +1423,11 @@ uv run zensical build --strict  # outputs to site/
 
 ## Development
 
+The [personal assistant benchmark](benchmarks/personal-assistant/README.md)
+compares tool use, task completion and cost across fictional workflows.
+Run `uv run python benchmarks/personal-assistant/run_comparison.py` to
+validate the cases offline. Live trials require explicit opt-in.
+
 ### Auto-Reload
 
 Configuration files are automatically watched and reloaded in both monitor and interactive modes:
