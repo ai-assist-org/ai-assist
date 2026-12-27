@@ -862,6 +862,12 @@ def identity_init_command():
 
 async def main_async():
     """Async main function"""
+    if sys.argv[1:2] == ["/events"]:
+        # The external producer entrypoint touches no agent state and no
+        # config directory — not even for logging setup — so it works in
+        # hardened sidecar containers that only share the events directory.
+        sys.exit(events_publish_command(sys.argv[2:], sys.stdin.read()))
+
     # Setup logging early
     from .config import setup_logging
 
@@ -973,12 +979,6 @@ async def main_async():
     if command and not is_valid_cli_command(command):
         print(get_command_suggestion(f"/{command}", is_interactive=False))
         sys.exit(1)
-
-    if command == "events":
-        # The external producer entrypoint touches no agent state: dispatch
-        # before any config directory is created, so it works in hardened
-        # sidecar containers that only share the events directory.
-        sys.exit(events_publish_command(sys.argv[2:], sys.stdin.read()))
 
     runtime_mode = command if command in {"monitor", "query", "run"} else "interactive"
     if session_flag_used and runtime_mode != "interactive":

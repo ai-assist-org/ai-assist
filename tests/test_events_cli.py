@@ -59,12 +59,14 @@ def test_publish_needs_no_config_dir(tmp_path):
     home = tmp_path / "home"
     home.mkdir(mode=0o500)
     root = tmp_path / "events-config"
+    env = {k: v for k, v in os.environ.items() if k != "AI_ASSIST_CONFIG_DIR"}
+    env["HOME"] = str(home)
     result = subprocess.run(
         [sys.executable, "-m", "ai_assist.main", "/events", "publish", "--channel", "ci", "--root", str(root)],
         input='{"n": 1}',
         capture_output=True,
         text=True,
-        env={**os.environ, "HOME": str(home)},
+        env=env,
         check=False,
     )
     assert result.returncode == 0, result.stderr
