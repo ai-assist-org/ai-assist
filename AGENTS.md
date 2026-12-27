@@ -125,7 +125,7 @@ The full tree is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#code-map).
 
 | Subsystem | One line | Reference |
 |---|---|---|
-| Model providers | Anthropic by default, OpenAI Chat Completions opt-in. Keep selection scoped to each AWL task and credentials separate. | `ai_assist/providers/` |
+| Model providers | Default to Anthropic. Keep `openai`, `responses` and `chatgpt` routing task-local. Keep plan tokens per instance and off custom endpoints. | `ai_assist/providers/` |
 | MCP agent | One streaming loop for `query()` and interactive use; MCP servers via stdio or SSE | [ARCHITECTURE](docs/ARCHITECTURE.md#mcp-agent-flow) |
 | AWL | Intent-driven tasks; `finish_task` reports values, `model=`/`effort=` pick tiers, `command_timeout=` sets a command default | [AWL spec](docs/AWL_SPECIFICATIONS.md) |
 | Knowledge graph | Bi-temporal SQLite; synthesis, compaction-time extraction, semantic recall | [KG guide](docs/KNOWLEDGE_MANAGEMENT.md) |

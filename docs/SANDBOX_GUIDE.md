@@ -261,7 +261,7 @@ Fill in the sections that match your setup:
 | Variable | Reaches | Purpose |
 |---|---|---|
 | `ANTHROPIC_API_KEY`, `ANTHROPIC_VERTEX_PROJECT_ID`, `ANTHROPIC_VERTEX_REGION` | `ai-assist` only | Model authentication |
-| `AI_ASSIST_PROVIDER`, `OPENAI_BASE_URL`, `OPENAI_API_KEY` | `ai-assist` only | Set in the instance `.env` for OpenAI Chat Completions. |
+| `AI_ASSIST_PROVIDER`, `OPENAI_BASE_URL`, `OPENAI_API_KEY` | `ai-assist` only | Choose `openai` for Chat Completions or `responses` for the Responses API. Set `AI_ASSIST_MODEL` to the upstream model ID. |
 | `ANTHROPIC_BASE_URL`, `AI_ASSIST_API_KEY`, `AI_ASSIST_MODEL` | `ai-assist` only | Anthropic-compatible endpoint |
 | `DCI_CLIENT_ID`, `DCI_API_SECRET`, `DCI_CS_URL` | `dci-mcp-server` only | DCI API |
 | `JIRA_EMAIL`, `JIRA_API_TOKEN`, `JIRA_URL` | `dci-mcp-server` only | Jira reads through the DCI sidecar |
@@ -273,6 +273,16 @@ Fill in the sections that match your setup:
 `compose.yaml` injects each variable only into the service that declares it.
 `ai-assist` never sees the DCI, Jira, or GitLab credentials. Do not copy secrets
 into `sandbox/.ai-assist/`: that directory is visible to the agent.
+
+For OpenAI API access, set the key in the instance’s `.env`. Set
+`OPENAI_BASE_URL` only for a trusted gateway. Allow the selected API host
+in the operator’s egress policy. The agent container can read the model key.
+
+The [ChatGPT plan sign-in](getting-started.md#chatgpt-plan) uses a browser
+callback on the local loopback interface. The sandbox has its own loopback
+interface and configuration directory. A host login does not sign in the
+container. Keep the host’s `chatgpt/session.json` outside the workspace
+and container mounts. Use API-key authentication for the standard sandbox.
 
 The example policy uses `required_sources` to allow only `dci-mcp-server` to
 reach `redhat.atlassian.net`. Jira tool calls therefore go through the sidecar,
@@ -686,7 +696,8 @@ stack rendering. Their files and credentials remain unchanged.
 2. Create a new instance under a new name with the same required features
    except `litellm`. Reapply mounts, stack settings and egress policy.
 3. Set `AI_ASSIST_PROVIDER=openai`, `AI_ASSIST_MODEL` to an upstream model ID,
-   and `OPENAI_BASE_URL` to the Chat Completions API root including `/v1`.
+   and `OPENAI_BASE_URL` to the gateway API root including `/v1` when required.
+   For the Responses API, select `AI_ASSIST_PROVIDER=responses` instead.
    For Anthropic Messages, use `AI_ASSIST_PROVIDER=anthropic` and the existing
    Anthropic settings. Replace proxy aliases for every configured role and tier.
 4. Direct access makes the selected model key available to the agent container.

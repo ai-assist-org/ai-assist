@@ -104,6 +104,18 @@ that are not in the spec:
   preserve native message blocks. The Chat Completions adapter translates copies
   of requests and collects tool arguments by index before dispatch. AWL scopes
   its model, effort and provider with a task-local configuration copy.
+- **Responses** (`providers/responses.py`) streams text deltas and builds tool
+  calls from the completed response. Requests use `store=false` and replay
+  history, including encrypted reasoning attached to tool calls. The
+  `responses` provider uses the configured OpenAI key and API root. The
+  `chatgpt` provider uses the public Responses endpoint, groups tools in a
+  namespace and omits the output token cap.
+- **ChatGPT authorization** (`providers/subscription.py`) uses a browser,
+  a loopback callback and PKCE. The client verifies the ID token and plan
+  permission before saving the registration and tokens. A per-instance
+  file lock serializes refreshes. Atomic replacement keeps readers from
+  seeing a partial session. Logout revokes the refresh token and retains
+  the registration for the same account.
 - **Model tiers**: `model=low|medium|high|default` resolves via
   `resolve_tier` (`awl_runtime.py`) using `AI_ASSIST_MODEL_LOW`/`_MEDIUM`/`_HIGH`,
   falling back to the session model. `default` and `high` fall back to each
