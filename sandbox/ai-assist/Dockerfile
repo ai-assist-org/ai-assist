@@ -1,4 +1,4 @@
-FROM registry.fedoraproject.org/fedora:44@sha256:ce6443be3796094b617f566ca7e94c1e11b29e9ebc9942c60b269d31d87fef5b
+FROM registry.fedoraproject.org/fedora:44@sha256:1b2d221135b763b7e77e6f0b0ff299eb57009791c1f92c944d55b840234eebd8
 
 RUN dnf install -y \
         python3.14 python3.14-pip python3.14-devel gcc libjpeg-turbo-devel zlib-devel \
