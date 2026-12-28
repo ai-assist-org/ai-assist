@@ -55,7 +55,7 @@ dev = [
     "types-PyYAML>=6.0.12.20260724",
     "pylint>=4.2.0",
     "bandit[toml]>=1.9.4",
-    "types-jsonschema>=4.26.0.20261006",
+    "types-jsonschema>=4.26.0.20261224",
 ]
 
 [project.scripts]
@@ -216,5 +216,5 @@ dev = [
     "types-PyYAML>=6.0.12.20260724",
     "pylint>=4.2.0",
     "bandit[toml]>=1.9.4",
-    "types-jsonschema>=4.26.0.20261006",
+    "types-jsonschema>=4.26.0.20261224",
 ]
