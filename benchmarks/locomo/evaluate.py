@@ -105,7 +105,15 @@ class BenchmarkResults:
 
 
 def _create_client():
-    """Create Anthropic client, using Vertex AI if configured."""
+    """Create the LLM client following the ai-assist provider configuration."""
+    from ai_assist.config import AiAssistConfig
+
+    config = AiAssistConfig()
+    if getattr(config, "provider", "anthropic") == "openai":
+        from ai_assist.providers.chat import ChatProvider
+
+        return ChatProvider(config)
+
     import os
 
     project_id = os.environ.get("ANTHROPIC_VERTEX_PROJECT_ID")
@@ -121,6 +129,15 @@ def _create_client():
     from anthropic import Anthropic
 
     return Anthropic()
+
+
+def _messages_create(client, model: str, **kwargs):
+    """Call ``client.messages.create`` handling the optional ``model:effort`` suffix."""
+    from ai_assist.config import _split_model_effort
+    from ai_assist.effort import effort_output_config
+
+    base_model, effort = _split_model_effort(model)
+    return client.messages.create(model=base_model or model, **kwargs, **effort_output_config(effort))
 
 
 def _format_date(result: dict) -> str:
@@ -451,11 +468,16 @@ def _judge_answer(client, model: str, question: str, context: str, gold_answer: 
     """Ask the LLM judge to score a retrieval result."""
     prompt = JUDGE_PROMPT.format(question=question, context=context, gold_answer=gold_answer)
     try:
-        response = client.messages.create(
-            model=model,
-            max_tokens=10,
-            messages=[{"role": "user", "content": prompt}],
-        )
+        # Reasoning models spend thinking tokens from the same completion
+        # budget: a tight cap can exhaust it before any verdict text is
+        # emitted (measured: 197/200 tokens were thinking), so retry once
+        # with more headroom when that happens.
+        response = _messages_create(client, model, max_tokens=2000, messages=[{"role": "user", "content": prompt}])
+        if not response.content:
+            response = _messages_create(client, model, max_tokens=8000, messages=[{"role": "user", "content": prompt}])
+        if not response.content:
+            logger.warning("Judge produced no verdict text for question: %s", question[:80])
+            return "WRONG"
         verdict = response.content[0].text.strip().upper()
         return "CORRECT" if "CORRECT" in verdict else "WRONG"
     except Exception:

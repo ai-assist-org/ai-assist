@@ -1,5 +1,7 @@
 """Tests for bi-temporal knowledge graph"""
 
+import json
+import sqlite3
 from datetime import datetime, timedelta
 from unittest.mock import MagicMock, patch
 
@@ -992,3 +994,243 @@ def test_keyword_search_returns_temporal_fields(kg):
     match = next(r for r in results if r["entity_id"] == "project_context:berlin_trip")
     assert match["valid_from"] == valid_from.isoformat()
     assert match["valid_to"] == valid_to.isoformat()
+
+
+def test_insert_knowledge_versions_same_key(kg):
+    """The same key can hold multiple validity windows as separate versions"""
+    berlin_from = datetime.now() - timedelta(days=7)
+    berlin_to = datetime.now() - timedelta(days=3)
+    kg.insert_knowledge("project_context", "location", "User is in Berlin", valid_from=berlin_from, valid_to=berlin_to)
+    prague_from = datetime.now() + timedelta(days=3)
+    kg.insert_knowledge("project_context", "location", "User will be in Prague", valid_from=prague_from)
+
+    # both windows are live beliefs on the same key
+    results = kg.search_knowledge(entity_type="project_context", include_future=True)
+    assert len(results) == 2
+    assert all(r["entity_id"] == "project_context:location" for r in results)
+    windows = {(r["valid_from"], r["valid_to"]) for r in results}
+    assert (berlin_from.isoformat(), berlin_to.isoformat()) in windows
+    assert (prague_from.isoformat(), None) in windows
+
+    # valid-time queries resolve the right version
+    past = kg.query_valid_at(datetime.now() - timedelta(days=5), entity_type="project_context")
+    assert [e.data["content"] for e in past] == ["User is in Berlin"]
+
+    # between trips nothing is current
+    assert kg.search_knowledge(entity_type="project_context") == []
+
+
+def test_insert_knowledge_succession_clips_open_window(kg):
+    """A new window starting inside an open predecessor clips it at the start"""
+    berlin_from = datetime.now() - timedelta(days=7)
+    kg.insert_knowledge("project_context", "location", "User is in Berlin", valid_from=berlin_from)
+    prague_from = datetime.now() - timedelta(days=2)
+    kg.insert_knowledge("project_context", "location", "User is in Prague", valid_from=prague_from)
+
+    # Berlin's window was clipped at Prague's start; both versions stay live
+    results = kg.search_knowledge(entity_type="project_context", include_future=True)
+    assert len(results) == 2
+    by_content = {r["content"]: r for r in results}
+    assert by_content["User is in Berlin"]["valid_to"] == prague_from.isoformat()
+    assert by_content["User is in Prague"]["valid_to"] is None
+
+    # current search sees only Prague
+    current = kg.search_knowledge(entity_type="project_context")
+    assert [r["content"] for r in current] == ["User is in Prague"]
+
+    # valid-time history still finds Berlin
+    past = kg.query_valid_at(datetime.now() - timedelta(days=5), entity_type="project_context")
+    assert [e.data["content"] for e in past] == ["User is in Berlin"]
+
+
+def test_insert_knowledge_supersedes_full_overlap(kg):
+    """A version fully covered by the new window stops being believed"""
+    t0 = datetime.now() - timedelta(days=7)
+    kg.insert_knowledge("user_preference", "editor", "User prefers vim", valid_from=t0)
+    kg.insert_knowledge("user_preference", "editor", "User prefers neovim", valid_from=t0)
+
+    current = kg.search_knowledge(entity_type="user_preference")
+    assert [r["content"] for r in current] == ["User prefers neovim"]
+
+    # the old belief is preserved with a closed tx window
+    superseded = kg.conn.execute("""
+        SELECT json_extract(data, '$.content'), tx_to
+        FROM entities
+        WHERE id = 'user_preference:editor' AND tx_to IS NOT NULL
+        """).fetchall()
+    assert len(superseded) == 1
+    assert superseded[0][0] == "User prefers vim"
+    assert superseded[0][1] is not None
+
+    live = kg.conn.execute(
+        "SELECT COUNT(*) FROM entities WHERE id = 'user_preference:editor' AND tx_to IS NULL"
+    ).fetchone()[0]
+    assert live == 1
+
+
+def test_query_as_of_version_history(kg):
+    """Re-saving a key keeps the belief trail queryable across tx time"""
+    days_ago = datetime.now() - timedelta(days=7)
+    minutes_ago = datetime.now() - timedelta(minutes=5)
+    kg.insert_entity(
+        entity_type="user_preference",
+        entity_id="user_preference:editor",
+        data={"key": "editor", "content": "User prefers vim", "metadata": {}},
+        valid_from=days_ago,
+        tx_from=minutes_ago,
+    )
+    kg.insert_knowledge("user_preference", "editor", "User prefers neovim")
+
+    # as-of before the second save: only the vim belief was known
+    results = kg.query_as_of(datetime.now() - timedelta(minutes=1), entity_type="user_preference")
+    assert [e.data["content"] for e in results] == ["User prefers vim"]
+
+    # as-of after: both statements are believed, about different valid periods
+    results = kg.query_as_of(datetime.now(), entity_type="user_preference")
+    assert {e.data["content"] for e in results} == {"User prefers vim", "User prefers neovim"}
+
+
+def test_get_entity_returns_latest_live_version(kg):
+    kg.insert_knowledge("user_preference", "editor", "User prefers vim")
+    kg.insert_knowledge("user_preference", "editor", "User prefers neovim")
+
+    entity = kg.get_entity("user_preference:editor")
+    assert entity is not None
+    assert entity.data["content"] == "User prefers neovim"
+    assert entity.row_id
+
+
+def test_update_entity_closes_all_live_versions(kg):
+    """Expiring a key closes every live window for it"""
+    kg.insert_knowledge(
+        "project_context",
+        "location",
+        "User is in Berlin",
+        valid_from=datetime.now() - timedelta(days=7),
+        valid_to=datetime.now() - timedelta(days=3),
+    )
+    kg.insert_knowledge(
+        "project_context", "location", "User will be in Prague", valid_from=datetime.now() + timedelta(days=3)
+    )
+
+    updated = kg.update_entity("project_context:location", tx_to=datetime.now())
+    assert updated is not None
+    live = kg.conn.execute(
+        "SELECT COUNT(*) FROM entities WHERE id = 'project_context:location' AND tx_to IS NULL"
+    ).fetchone()[0]
+    assert live == 0
+
+
+def test_upsert_entity_stays_single_row(kg):
+    """upsert_entity (tool_result cache) must not accumulate versions"""
+    for i in range(3):
+        kg.upsert_entity("tool_result", {"n": i}, valid_from=datetime.now(), entity_id="tool_result:cache1")
+
+    count = kg.conn.execute("SELECT COUNT(*) FROM entities WHERE id = 'tool_result:cache1'").fetchone()[0]
+    assert count == 1
+    assert kg.get_entity("tool_result:cache1").data["n"] == 2
+
+
+def test_semantic_search_finds_all_live_windows(kg):
+    """Each live window of a key is embedded and semantically searchable"""
+    kg.insert_knowledge(
+        "project_context",
+        "location",
+        "User was visiting the Berlin office",
+        valid_from=datetime.now() - timedelta(days=7),
+        valid_to=datetime.now() - timedelta(days=3),
+    )
+    kg.insert_knowledge(
+        "project_context",
+        "location",
+        "User will attend a conference in Prague",
+        valid_from=datetime.now() + timedelta(days=3),
+    )
+
+    results = kg.semantic_search("travel plans Berlin Prague", include_future=True)
+    contents = {r["content"] for r in results}
+    assert "User was visiting the Berlin office" in contents
+    assert "User will attend a conference in Prague" in contents
+
+
+def test_keyword_search_finds_all_live_windows(kg):
+    """Each live window of a key is full-text searchable"""
+    kg.insert_knowledge(
+        "project_context",
+        "location",
+        "User was visiting the Berlin office",
+        valid_from=datetime.now() - timedelta(days=7),
+        valid_to=datetime.now() - timedelta(days=3),
+    )
+    kg.insert_knowledge(
+        "project_context",
+        "location",
+        "User will attend a conference in Prague",
+        valid_from=datetime.now() + timedelta(days=3),
+    )
+
+    results = kg.keyword_search("Berlin OR Prague", include_future=True)
+    contents = {r["content"] for r in results}
+    assert "User was visiting the Berlin office" in contents
+    assert "User will attend a conference in Prague" in contents
+
+
+def test_get_all_current_entities_one_per_id(kg):
+    """The current view lists one node per logical id (latest live version)"""
+    kg.insert_knowledge("user_preference", "editor", "User prefers vim")
+    kg.insert_knowledge("user_preference", "editor", "User prefers neovim")
+
+    entities = kg.get_all_current_entities()
+    assert [e.id for e in entities] == ["user_preference:editor"]
+    assert entities[0].data["content"] == "User prefers neovim"
+
+
+def test_migrates_legacy_single_row_schema(tmp_path):
+    """A pre-versioning database is migrated in place on open"""
+    db_path = str(tmp_path / "legacy_kg.db")
+    conn = sqlite3.connect(db_path)
+    conn.execute("""
+        CREATE TABLE entities (
+            id TEXT PRIMARY KEY,
+            entity_type TEXT NOT NULL,
+            valid_from TIMESTAMP NOT NULL,
+            valid_to TIMESTAMP,
+            tx_from TIMESTAMP NOT NULL,
+            tx_to TIMESTAMP,
+            data JSON NOT NULL
+        )
+    """)
+    now_iso = datetime.now().isoformat()
+    conn.execute(
+        "INSERT INTO entities VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (
+            "user_preference:editor",
+            "user_preference",
+            now_iso,
+            None,
+            now_iso,
+            None,
+            json.dumps({"key": "editor", "content": "User prefers vim", "metadata": {}}),
+        ),
+    )
+    conn.commit()
+    conn.close()
+
+    kg = KnowledgeGraph(db_path=db_path)
+    try:
+        cols = {r[1] for r in kg.conn.execute("PRAGMA table_info(entities)")}
+        assert "row_id" in cols
+
+        # the legacy row is live and searchable with a generated row_id
+        entity = kg.get_entity("user_preference:editor")
+        assert entity is not None
+        assert entity.data["content"] == "User prefers vim"
+        assert entity.row_id
+        assert [r["key"] for r in kg.search_knowledge(entity_type="user_preference")] == ["editor"]
+
+        # versioning works on top of the migrated row
+        kg.insert_knowledge("user_preference", "editor", "User prefers neovim")
+        current = kg.search_knowledge(entity_type="user_preference")
+        assert [r["content"] for r in current] == ["User prefers neovim"]
+    finally:
+        kg.close()

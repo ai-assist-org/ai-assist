@@ -51,10 +51,16 @@ DO NOT SAVE:
 - Raw data from tool results (these are auto-captured separately)
 - Anything you're not confident about (use confidence < 0.5 if uncertain)
 
-This tool UPSERTS by key: saving with an existing key overwrites that entry,
-so you never create duplicates and do NOT need to search first. When the user
-explicitly asks you to remember something, call save_knowledge directly — always
-complete the save even if you think the fact may already be known.
+Keys are stable logical facts, not time periods: always use ONE key per fact
+(e.g. "location", "python_test_framework") and never invent per-period keys
+like "berlin_march". Saving with an existing key appends a new version
+instead of overwriting: a window that overlaps the live versions supersedes
+them (previous content stays in history), and disjoint windows coexist — so
+one key such as "location" can hold "in Berlin last week" and "in Prague
+next week" at the same time, expressed via valid_from/valid_to. You do NOT
+need to search first. When the user explicitly asks you to remember
+something, call save_knowledge directly — always complete the save even if
+you think the fact may already be known.
 
 Args:
     entity_type: Type of knowledge (user_preference, lesson_learned, project_context, decision_rationale)
@@ -62,6 +68,8 @@ Args:
     content: The knowledge (1-2 sentences)
     tags: Optional categorization tags (default: [])
     confidence: How confident 0.0-1.0 (default: 1.0)
+    valid_from: ISO datetime when this becomes true (default: now)
+    valid_to: ISO datetime when this stops being true (default: valid indefinitely)
 
 Returns:
     Confirmation with entity ID
@@ -124,12 +132,18 @@ Use this to check:
 - "Have I learned about Y before?"
 - "What's the context for project Z?"
 
+By default only currently valid knowledge is returned. A key can hold
+several validity windows (versions); pass include_future=true to recall all
+of them — past, current and future (e.g. location history and upcoming
+plans). For point-in-time questions use internal__kg_snapshot instead.
+
 Args:
     entity_type: Filter by type or "all" (default: "all")
     semantic_query: Natural language search (finds related concepts, not just exact matches)
     query: Search in keys (SQL LIKE pattern, e.g., "%test%"). Use semantic_query instead when possible.
     tags: Must have these tags
     limit: Max results (default: 10)
+    include_future: Recall all validity windows, not just currently valid knowledge (default: false)
 
 Returns:
     JSON list of matching knowledge entries (each entry includes valid_from
@@ -181,7 +195,7 @@ Example:
                         },
                         "include_future": {
                             "type": "boolean",
-                            "description": "Include knowledge with future valid_from dates (default: false). Use to find planned events.",
+                            "description": "Include knowledge from all validity windows (past, current and future) instead of only currently valid knowledge. Use to recall history or find planned events.",
                             "default": False,
                         },
                     },
@@ -269,7 +283,8 @@ Returns:
                 "description": (
                     "AGENT-ONLY: Mark a knowledge entry as no longer valid or retract an incorrect belief. "
                     "Use 'no_longer_valid' when the fact stopped being true (e.g. user changed preference). "
-                    "Use 'retract' when the knowledge was wrong (e.g. incorrect assumption)."
+                    "Use 'retract' when the knowledge was wrong (e.g. incorrect assumption). "
+                    "Applies to every currently believed window of the key; superseded versions remain in history."
                 ),
                 "input_schema": {
                     "type": "object",

@@ -117,6 +117,26 @@ SELECT * FROM entities WHERE id LIKE 'user_preference:%';
 
 The Knowledge Graph uses a bi-temporal model — every entry tracks both when it happened in reality (`valid_from`/`valid_to`) and when the agent learned about it (`tx_from`/`tx_to`). The agent can query knowledge across time:
 
+### Knowledge Versions
+
+A knowledge key (e.g. `project_context:location`) can hold several validity
+windows at once — past, current and future — as separate versions. Saving a
+new window closes or clips the live windows it overlaps, so state succeeds
+naturally: saving "I'm in Prague from Monday" ends an open-ended "I'm in
+Berlin" at Monday. Disjoint windows coexist on the same key. Nothing is
+overwritten: previous versions stay in history, queryable through
+point-in-time snapshots, and `internal__search_knowledge(include_future=true)`
+recalls every window regardless of when it is valid.
+
+```
+You: I'm in Berlin this week, and in Prague from next Monday
+Agent: [Calls internal__save_knowledge(key="location", content="User is in Berlin", valid_to="...")]
+       [Calls internal__save_knowledge(key="location", content="User is in Prague", valid_from="...")]
+
+You: Where was I last week? Where will I be next week?
+Agent: [Answers from the same "location" key's windows]
+```
+
 ### Point-in-Time Snapshots
 
 ```
@@ -173,12 +193,15 @@ current searches and system prompt injection — no need to expire it manually.
 It remains queryable through temporal snapshots (`internal__kg_snapshot` with
 `mode="valid_at"`).
 
-Future-dated knowledge is excluded from normal searches and system prompt injection by default — it only surfaces when its `valid_from` date arrives. The agent can explicitly query future entries:
+Future-dated knowledge is excluded from normal searches and system prompt injection by default — it only surfaces when its `valid_from` date arrives. The agent can explicitly recall any window:
 
 ```
 You: What do you know about my upcoming plans?
 Agent: [Calls internal__search_knowledge(include_future=true)]
 ```
+
+`include_future=true` returns knowledge from all validity windows (past,
+current and future), not just currently valid knowledge.
 
 ## Agent Tools (Internal)
 
