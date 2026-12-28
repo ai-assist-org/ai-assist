@@ -154,6 +154,39 @@ class TestSaveKnowledge:
         assert result.startswith("Error:")
         assert kg.get_entity("project_context:berlin_trip") is None
 
+    async def test_location_history_same_key(self, knowledge_tools, kg):
+        """The agent tracks location over time on a single key, no key-invention"""
+        last_week = (datetime.now() - timedelta(days=7)).isoformat()
+        last_week_end = (datetime.now() - timedelta(days=3)).isoformat()
+        next_week = (datetime.now() + timedelta(days=7)).isoformat()
+        await knowledge_tools.save_knowledge(
+            entity_type="project_context",
+            key="location",
+            content="User is in Berlin",
+            valid_from=last_week,
+            valid_to=last_week_end,
+        )
+        await knowledge_tools.save_knowledge(
+            entity_type="project_context",
+            key="location",
+            content="User will be in Prague",
+            valid_from=next_week,
+        )
+
+        # between trips: nothing current
+        current = json.loads(await knowledge_tools.search_knowledge(entity_type="project_context"))
+        assert current["count"] == 0
+
+        # with include_future both windows live on the same key
+        data = json.loads(await knowledge_tools.search_knowledge(entity_type="project_context", include_future=True))
+        assert data["count"] == 2
+        assert {r["key"] for r in data["results"]} == {"location"}
+        assert {r["valid_from"] for r in data["results"]} == {last_week, next_week}
+
+        # the KG answers "where was I / where will I be"
+        past = kg.query_valid_at(datetime.now() - timedelta(days=5), entity_type="project_context")
+        assert past[0].data["content"] == "User is in Berlin"
+
 
 class TestSearchKnowledge:
     """Test searching knowledge"""

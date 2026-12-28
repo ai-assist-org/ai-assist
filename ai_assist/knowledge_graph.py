@@ -17,16 +17,20 @@ KNOWLEDGE_TYPES = ("user_preference", "lesson_learned", "project_context", "deci
 
 @dataclass
 class Entity:
-    """An entity with bi-temporal tracking
+    """An entity version with bi-temporal tracking
 
     Attributes:
-        id: Unique identifier for the entity
+        id: Logical node identifier (e.g. 'user_preference:editor'); several
+            versions of one node share this id and differ in their temporal
+            windows and ``row_id``
         entity_type: Type of entity (e.g., 'dci_job', 'jira_ticket', 'component')
         valid_from: When the fact became true in reality
         valid_to: When the fact stopped being true (None if still valid)
         tx_from: When ai-assist learned about the fact
         tx_to: When ai-assist stopped believing the fact (None if current belief)
         data: Flexible JSON data for the entity
+        row_id: Version-unique row identifier (empty for legacy rows not read
+            from the database)
     """
 
     id: str
@@ -36,6 +40,7 @@ class Entity:
     tx_from: datetime
     tx_to: datetime | None
     data: dict[str, Any]
+    row_id: str = ""
 
     def to_dict(self) -> dict:
         """Convert to dictionary for JSON serialization"""
@@ -51,7 +56,7 @@ class Entity:
 
     @classmethod
     def from_row(cls, row: tuple) -> Entity:
-        """Create Entity from database row"""
+        """Create Entity from database row (row_id is the optional 8th column)"""
         return cls(
             id=row[0],
             entity_type=row[1],
@@ -60,6 +65,7 @@ class Entity:
             tx_from=datetime.fromisoformat(row[4]),
             tx_to=datetime.fromisoformat(row[5]) if row[5] else None,
             data=json.loads(row[6]),
+            row_id=row[7] if len(row) > 7 else "",
         )
 
 
@@ -122,6 +128,14 @@ class Relationship:
 class KnowledgeGraph:
     """Bi-temporal knowledge graph storage engine"""
 
+    # Latest live version per logical id (one id may hold several live
+    # validity windows). With exactly one MAX() aggregate, SQLite takes the
+    # bare entity_type column from the max-tx_from row.
+    _LATEST_LIVE_SQL = """
+        SELECT id, entity_type, MAX(tx_from) AS max_tx
+        FROM entities WHERE tx_to IS NULL GROUP BY id
+    """
+
     # Entity types that are never embedded for semantic search: high-frequency
     # JSON blobs (tool_result) and internal bookkeeping (skill_performance) that
     # must not leak into semantic recall or system-prompt context injection.
@@ -176,31 +190,20 @@ class KnowledgeGraph:
         """Create database schema if it doesn't exist"""
         cursor = self.conn.cursor()
 
-        # Entities table
+        # Entities table: one row per version. ``id`` is the logical node id
+        # (the key the agent addresses); ``row_id`` is the version-unique PK so
+        # a single node can hold multiple validity windows over time.
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS entities (
-                id TEXT PRIMARY KEY,
+                id TEXT NOT NULL,
                 entity_type TEXT NOT NULL,
                 valid_from TIMESTAMP NOT NULL,
                 valid_to TIMESTAMP,
                 tx_from TIMESTAMP NOT NULL,
                 tx_to TIMESTAMP,
-                data JSON NOT NULL
+                data JSON NOT NULL,
+                row_id TEXT PRIMARY KEY
             )
-        """)
-
-        # Indexes for temporal queries
-        cursor.execute("""
-            CREATE INDEX IF NOT EXISTS idx_entities_type
-            ON entities(entity_type)
-        """)
-        cursor.execute("""
-            CREATE INDEX IF NOT EXISTS idx_entities_valid_time
-            ON entities(valid_from, valid_to)
-        """)
-        cursor.execute("""
-            CREATE INDEX IF NOT EXISTS idx_entities_tx_time
-            ON entities(tx_from, tx_to)
         """)
 
         # Relationships table
@@ -277,6 +280,57 @@ class KnowledgeGraph:
             ON knowledge_access(accessed_at)
         """)
 
+        # Migrate a pre-versioning schema (id TEXT PRIMARY KEY, no row_id) in
+        # place: copy every row across with a generated version id. Embedding
+        # and FTS rows are dropped because they are keyed by the version id
+        # now; backfill_embeddings() re-creates them for live rows.
+        cols = {row[1] for row in cursor.execute("PRAGMA table_info(entities)")}
+        if "row_id" not in cols:
+            # WARNING so it also reaches the console (default console level):
+            # a schema migration is a one-time, irreversible operation.
+            logging.warning("Migrating entities table to versioned (row_id) schema")
+            cursor.execute("ALTER TABLE entities RENAME TO entities_legacy")
+            cursor.execute("""
+                CREATE TABLE entities (
+                    id TEXT NOT NULL,
+                    entity_type TEXT NOT NULL,
+                    valid_from TIMESTAMP NOT NULL,
+                    valid_to TIMESTAMP,
+                    tx_from TIMESTAMP NOT NULL,
+                    tx_to TIMESTAMP,
+                    data JSON NOT NULL,
+                    row_id TEXT PRIMARY KEY
+                )
+            """)
+            cursor.execute("""
+                INSERT INTO entities (id, entity_type, valid_from, valid_to, tx_from, tx_to, data, row_id)
+                SELECT id, entity_type, valid_from, valid_to, tx_from, tx_to, data,
+                       'mig-' || lower(hex(randomblob(16)))
+                FROM entities_legacy
+            """)
+            cursor.execute("DROP TABLE entities_legacy")
+            cursor.execute("DELETE FROM vec_embeddings")
+            cursor.execute("DELETE FROM entity_fts")
+
+        # Indexes for temporal queries (recreated here because a migrated
+        # table replacement drops the indexes attached to the old table)
+        cursor.execute("""
+            CREATE INDEX IF NOT EXISTS idx_entities_type
+            ON entities(entity_type)
+        """)
+        cursor.execute("""
+            CREATE INDEX IF NOT EXISTS idx_entities_id
+            ON entities(id)
+        """)
+        cursor.execute("""
+            CREATE INDEX IF NOT EXISTS idx_entities_valid_time
+            ON entities(valid_from, valid_to)
+        """)
+        cursor.execute("""
+            CREATE INDEX IF NOT EXISTS idx_entities_tx_time
+            ON entities(tx_from, tx_to)
+        """)
+
         self.conn.commit()
 
     def _maybe_commit(self):
@@ -337,13 +391,14 @@ class KnowledgeGraph:
             tx_from=tx_from,
             tx_to=tx_to,
             data=data,
+            row_id=f"v-{uuid4().hex[:12]}",
         )
 
         cursor = self.conn.cursor()
         cursor.execute(
             """
-            INSERT INTO entities (id, entity_type, valid_from, valid_to, tx_from, tx_to, data)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO entities (id, entity_type, valid_from, valid_to, tx_from, tx_to, data, row_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         """,
             (
                 entity.id,
@@ -353,11 +408,12 @@ class KnowledgeGraph:
                 entity.tx_from.isoformat(),
                 entity.tx_to.isoformat() if entity.tx_to else None,
                 json.dumps(entity.data),
+                entity.row_id,
             ),
         )
         if entity.entity_type not in self.NON_EMBEDDED_TYPES:
             text = self._entity_text_repr(entity.entity_type, entity.data, entity.valid_from)
-            self._embed_and_store(entity.id, text, entity.entity_type)
+            self._embed_and_store(entity.row_id, text, entity.entity_type)
         self._maybe_commit()
 
         return entity
@@ -405,13 +461,25 @@ class KnowledgeGraph:
             tx_from=tx_from,
             tx_to=tx_to,
             data=data,
+            row_id=f"v-{uuid4().hex[:12]}",
         )
 
         cursor = self.conn.cursor()
+        # Replace any prior versions: upsert keeps a single row per id (it is
+        # used for high-frequency tool_result caches that must not version).
+        cursor.execute(
+            "DELETE FROM vec_embeddings WHERE entity_id IN (SELECT row_id FROM entities WHERE id = ?)",
+            (entity.id,),
+        )
+        cursor.execute(
+            "DELETE FROM entity_fts WHERE entity_id IN (SELECT row_id FROM entities WHERE id = ?)",
+            (entity.id,),
+        )
+        cursor.execute("DELETE FROM entities WHERE id = ?", (entity.id,))
         cursor.execute(
             """
-            INSERT OR REPLACE INTO entities (id, entity_type, valid_from, valid_to, tx_from, tx_to, data)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO entities (id, entity_type, valid_from, valid_to, tx_from, tx_to, data, row_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         """,
             (
                 entity.id,
@@ -421,11 +489,12 @@ class KnowledgeGraph:
                 entity.tx_from.isoformat(),
                 entity.tx_to.isoformat() if entity.tx_to else None,
                 json.dumps(entity.data),
+                entity.row_id,
             ),
         )
         if entity.entity_type not in self.NON_EMBEDDED_TYPES:
             text = self._entity_text_repr(entity.entity_type, entity.data, entity.valid_from)
-            self._embed_and_store(entity.id, text, entity.entity_type)
+            self._embed_and_store(entity.row_id, text, entity.entity_type)
         self._maybe_commit()
 
         return entity
@@ -448,35 +517,38 @@ class KnowledgeGraph:
         """
         cursor = self.conn.cursor()
 
-        # First get the current entity
-        cursor.execute("SELECT * FROM entities WHERE id = ?", (entity_id,))
-        row = cursor.fetchone()
-        if not row:
+        # Target the currently believed versions (a logical id may hold
+        # several live windows); return the latest one.
+        cursor.execute(
+            "SELECT * FROM entities WHERE id = ? AND tx_to IS NULL ORDER BY tx_from DESC",
+            (entity_id,),
+        )
+        rows = cursor.fetchall()
+        if not rows:
             return None
 
-        entity = Entity.from_row(row)
+        entities = [Entity.from_row(row) for row in rows]
+        for entity in entities:
+            if valid_to is not None:
+                entity.valid_to = valid_to
+            if tx_to is not None:
+                entity.tx_to = tx_to
 
-        # Update temporal bounds
-        if valid_to is not None:
-            entity.valid_to = valid_to
-        if tx_to is not None:
-            entity.tx_to = tx_to
-
-        cursor.execute(
-            """
-            UPDATE entities
-            SET valid_to = ?, tx_to = ?
-            WHERE id = ?
-        """,
-            (
-                entity.valid_to.isoformat() if entity.valid_to else None,
-                entity.tx_to.isoformat() if entity.tx_to else None,
-                entity_id,
-            ),
-        )
+            cursor.execute(
+                """
+                UPDATE entities
+                SET valid_to = ?, tx_to = ?
+                WHERE row_id = ?
+            """,
+                (
+                    entity.valid_to.isoformat() if entity.valid_to else None,
+                    entity.tx_to.isoformat() if entity.tx_to else None,
+                    entity.row_id,
+                ),
+            )
         self._maybe_commit()
 
-        return entity
+        return entities[0]
 
     def insert_relationship(
         self,
@@ -662,16 +734,20 @@ class KnowledgeGraph:
         return [Entity.from_row(row) for row in cursor.fetchall()]
 
     def get_entity(self, entity_id: str) -> Entity | None:
-        """Get an entity by ID
+        """Get the latest version of an entity by its logical id
 
         Args:
             entity_id: The entity ID
 
         Returns:
-            The entity or None if not found
+            The latest version (believed or retracted; check ``tx_to`` for
+            liveness) or None if the entity doesn't exist
         """
         cursor = self.conn.cursor()
-        cursor.execute("SELECT * FROM entities WHERE id = ?", (entity_id,))
+        cursor.execute(
+            "SELECT * FROM entities WHERE id = ? ORDER BY tx_from DESC LIMIT 1",
+            (entity_id,),
+        )
         row = cursor.fetchone()
         return Entity.from_row(row) if row else None
 
@@ -732,7 +808,14 @@ class KnowledgeGraph:
                 entity = Entity.from_row(row[9:])
                 results.append((rel, entity))
 
-        return results
+        # A related entity may have several live versions; keep the latest
+        # per (relationship, entity) pair.
+        deduped: dict[tuple[str, str], tuple[Relationship, Entity]] = {}
+        for rel, entity in results:
+            key = (rel.id, entity.id)
+            if key not in deduped or entity.tx_from > deduped[key][1].tx_from:
+                deduped[key] = (rel, entity)
+        return list(deduped.values())
 
     def insert_knowledge(
         self,
@@ -773,39 +856,51 @@ class KnowledgeGraph:
 
         data = {"key": key, "content": content, "metadata": metadata}
 
-        # Upsert: update existing entity or insert new one
-        existing = self.get_entity(entity_id)
-        if existing:
-            now = datetime.now()
-            cursor = self.conn.cursor()
-            cursor.execute(
-                """
-                UPDATE entities
-                SET data = ?, valid_from = ?, valid_to = ?, tx_from = ?, tx_to = NULL
-                WHERE id = ?
-            """,
-                (
-                    json.dumps(data),
-                    valid_from.isoformat(),
-                    valid_to.isoformat() if valid_to else None,
-                    now.isoformat(),
-                    entity_id,
-                ),
-            )
-            text = self._entity_text_repr(entity_type, data, valid_from)
-            self._embed_and_store(entity_id, text, entity_type)
-            self._maybe_commit()
-        else:
-            # insert_entity already handles embedding for non-tool_result types
-            self.insert_entity(
-                entity_id=entity_id,
-                entity_type=entity_type,
-                data=data,
-                valid_from=valid_from,
-                valid_to=valid_to,
-            )
+        # Versioned upsert: close or clip live windows that overlap the new
+        # one (disjoint windows coexist), then append the new version. The
+        # previous content stays in history with its temporal windows.
+        self._supersede_overlapping(entity_id, valid_from, valid_to)
+        self.insert_entity(
+            entity_id=entity_id,
+            entity_type=entity_type,
+            data=data,
+            valid_from=valid_from,
+            valid_to=valid_to,
+        )
 
         return entity_id
+
+    def _supersede_overlapping(self, entity_id: str, new_from: datetime, new_to: datetime | None) -> None:
+        """Retire live versions of ``entity_id`` whose valid window overlaps [new_from, new_to).
+
+        A version whose window starts at or after ``new_from`` is fully
+        superseded: it stops being believed (``tx_to`` = now). A version that
+        started earlier keeps its historical prefix (``valid_to`` = new_from)
+        and stays believed. Disjoint windows are left untouched and coexist
+        as parallel versions of the same key.
+        """
+        now = datetime.now()
+        rows = self.conn.execute(
+            "SELECT * FROM entities WHERE id = ? AND tx_to IS NULL",
+            (entity_id,),
+        ).fetchall()
+        for row in rows:
+            existing = Entity.from_row(row)
+            overlaps = (existing.valid_to is None or existing.valid_to > new_from) and (
+                new_to is None or existing.valid_from < new_to
+            )
+            if not overlaps:
+                continue
+            if existing.valid_from >= new_from:
+                self.conn.execute(
+                    "UPDATE entities SET tx_to = ? WHERE row_id = ?",
+                    (now.isoformat(), existing.row_id),
+                )
+            else:
+                self.conn.execute(
+                    "UPDATE entities SET valid_to = ? WHERE row_id = ?",
+                    (new_from.isoformat(), existing.row_id),
+                )
 
     def search_knowledge(
         self,
@@ -832,20 +927,18 @@ class KnowledgeGraph:
             List of dicts with entity_id, key, content, metadata, timestamps
         """
         query = """
-            SELECT id, entity_type, data, valid_from, valid_to, tx_from
+            SELECT id, entity_type, data, valid_from, valid_to, tx_from, row_id
             FROM entities
             WHERE tx_to IS NULL
         """
 
         params: list[str | int | float] = []
 
-        now_iso = datetime.now().isoformat()
         if not include_future:
-            query += " AND valid_from <= ?"
-            params.append(now_iso)
-
-        query += " AND (valid_to IS NULL OR valid_to > ?)"
-        params.append(now_iso)
+            # Current knowledge only: the valid window must cover now
+            now_iso = datetime.now().isoformat()
+            query += " AND valid_from <= ? AND (valid_to IS NULL OR valid_to > ?)"
+            params.extend([now_iso, now_iso])
 
         if entity_type:
             query += " AND entity_type = ?"
@@ -875,7 +968,7 @@ class KnowledgeGraph:
 
         results = []
         for row in cursor.fetchall():
-            entity_id, entity_type, data_json, valid_from, valid_to, tx_from = row
+            entity_id, entity_type, data_json, valid_from, valid_to, tx_from, row_id = row
             data = json.loads(data_json)
 
             results.append(
@@ -888,6 +981,7 @@ class KnowledgeGraph:
                     "valid_from": valid_from,
                     "valid_to": valid_to,
                     "learned_at": tx_from,
+                    "row_id": row_id,
                 }
             )
 
@@ -901,9 +995,9 @@ class KnowledgeGraph:
         """
         cursor = self.conn.cursor()
 
-        # Count entities by type
+        # Count entities by type (one per logical id, not per version)
         cursor.execute("""
-            SELECT entity_type, COUNT(*)
+            SELECT entity_type, COUNT(DISTINCT id)
             FROM entities
             WHERE tx_to IS NULL
             GROUP BY entity_type
@@ -911,7 +1005,7 @@ class KnowledgeGraph:
         entity_counts = dict(cursor.fetchall())
 
         # Total entities
-        cursor.execute("SELECT COUNT(*) FROM entities WHERE tx_to IS NULL")
+        cursor.execute("SELECT COUNT(DISTINCT id) FROM entities WHERE tx_to IS NULL")
         total_entities = cursor.fetchone()[0]
 
         # Count relationships by type
@@ -936,13 +1030,19 @@ class KnowledgeGraph:
         }
 
     def get_all_current_entities(self) -> list[Entity]:
-        """Get all current entities (tx_to IS NULL)
+        """Get the latest live version of every entity (tx_to IS NULL)
 
         Returns:
-            List of all entities that ai-assist currently believes
+            List of current entities, one per logical id
         """
         cursor = self.conn.cursor()
-        cursor.execute("SELECT * FROM entities WHERE tx_to IS NULL ORDER BY entity_type, tx_from DESC")
+        cursor.execute(f"""
+            SELECT e.* FROM entities e
+            JOIN ({self._LATEST_LIVE_SQL}) latest
+            ON e.id = latest.id AND e.tx_from = latest.max_tx
+            WHERE e.tx_to IS NULL
+            ORDER BY e.entity_type, e.tx_from DESC
+        """)  # nosec B608 - _LATEST_LIVE_SQL is a class constant
         return [Entity.from_row(row) for row in cursor.fetchall()]
 
     def get_all_current_relationships(self) -> list[Relationship]:
@@ -974,14 +1074,14 @@ class KnowledgeGraph:
         total_accesses = cursor.fetchone()[0]
 
         cursor.execute(
-            """
+            f"""
             SELECT ka.entity_id, e.entity_type, COUNT(*) as cnt, MAX(ka.accessed_at) as last_access
             FROM knowledge_access ka
-            JOIN entities e ON e.id = ka.entity_id AND e.tx_to IS NULL
+            JOIN ({self._LATEST_LIVE_SQL}) e ON e.id = ka.entity_id
             GROUP BY ka.entity_id
             ORDER BY cnt DESC
             LIMIT ?
-            """,
+            """,  # nosec B608 - _LATEST_LIVE_SQL is a class constant
             (top_n,),
         )
         most_accessed = [
@@ -991,28 +1091,28 @@ class KnowledgeGraph:
 
         knowledge_types = ("user_preference", "lesson_learned", "project_context", "decision_rationale")
         cursor.execute(
-            """
+            f"""
             SELECT e.id, e.entity_type
-            FROM entities e
-            WHERE e.tx_to IS NULL AND e.entity_type IN (?,?,?,?)
+            FROM ({self._LATEST_LIVE_SQL}) e
+            WHERE e.entity_type IN (?,?,?,?)
             AND e.id NOT IN (SELECT DISTINCT entity_id FROM knowledge_access)
             LIMIT 20
-            """,
+            """,  # nosec B608 - _LATEST_LIVE_SQL is a class constant
             knowledge_types,
         )
         never_accessed = [{"entity_id": r[0], "entity_type": r[1]} for r in cursor.fetchall()]
 
         cutoff = (datetime.now() - timedelta(days=stale_days)).isoformat()
         cursor.execute(
-            """
+            f"""
             SELECT e.id, e.entity_type, MAX(ka.accessed_at) as last_access
-            FROM entities e
-            JOIN knowledge_access ka ON ka.entity_id = e.id
-            WHERE e.tx_to IS NULL AND e.entity_type IN (?,?,?,?)
+            FROM knowledge_access ka
+            JOIN ({self._LATEST_LIVE_SQL}) e ON e.id = ka.entity_id
+            WHERE e.entity_type IN (?,?,?,?)
             GROUP BY e.id
             HAVING MAX(ka.accessed_at) < ?
             LIMIT 20
-            """,
+            """,  # nosec B608 - _LATEST_LIVE_SQL is a class constant
             (*knowledge_types, cutoff),
         )
         stale_entries = [{"entity_id": r[0], "entity_type": r[1], "last_accessed": r[2]} for r in cursor.fetchall()]
@@ -1119,18 +1219,18 @@ class KnowledgeGraph:
         over_fetch = limit * 3
         collect_limit = over_fetch if rerank_on else limit
         sql = """
-            SELECT v.entity_id, v.distance, e.entity_type, e.data, e.valid_from, e.valid_to, e.tx_from
+            SELECT e.id, v.distance, e.entity_type, e.data, e.valid_from, e.valid_to, e.tx_from, e.row_id
             FROM vec_embeddings v
-            JOIN entities e ON v.entity_id = e.id
+            JOIN entities e ON v.entity_id = e.row_id
             WHERE v.embedding MATCH ? AND k = ?
             AND e.tx_to IS NULL
         """
         params: list = [query_vec, over_fetch]
         if not include_future:
-            sql += " AND e.valid_from <= ?"
-            params.append(datetime.now().isoformat())
-        sql += " AND (e.valid_to IS NULL OR e.valid_to > ?)"
-        params.append((valid_from_after or datetime.now()).isoformat())
+            # Current knowledge only: the valid window must cover now
+            now_iso = datetime.now().isoformat()
+            sql += " AND e.valid_from <= ? AND (e.valid_to IS NULL OR e.valid_to > ?)"
+            params.extend([now_iso, now_iso])
         if valid_from_after:
             sql += " AND e.valid_from >= ?"
             params.append(valid_from_after.isoformat())
@@ -1145,7 +1245,7 @@ class KnowledgeGraph:
         skipped_conf = 0
         skipped_score = 0
         for row in rows:
-            entity_id, distance, entity_type, data_json, valid_from, valid_to, tx_from = row
+            entity_id, distance, entity_type, data_json, valid_from, valid_to, tx_from, row_id = row
             # Convert L2 distance to similarity score (0-1) for normalized vectors
             score = max(0.0, 1.0 - distance * distance / 2.0)
             if entity_types and entity_type not in entity_types:
@@ -1197,6 +1297,7 @@ class KnowledgeGraph:
                     "valid_to": valid_to,
                     "learned_at": tx_from,
                     "score": score,
+                    "row_id": row_id,
                 }
             )
             if len(results) >= collect_limit:
@@ -1241,10 +1342,10 @@ class KnowledgeGraph:
 
         try:
             sql = """
-                SELECT f.entity_id, f.entity_type, f.content, rank,
-                       e.data, e.valid_from, e.valid_to, e.tx_from
+                SELECT e.id, e.entity_type, f.content, rank,
+                       e.data, e.valid_from, e.valid_to, e.tx_from, e.row_id
                 FROM entity_fts f
-                JOIN entities e ON f.entity_id = e.id
+                JOIN entities e ON f.entity_id = e.row_id
                 WHERE entity_fts MATCH ?
                 AND e.tx_to IS NULL
             """
@@ -1254,10 +1355,10 @@ class KnowledgeGraph:
                 sql += f" AND f.entity_type IN ({placeholders})"  # nosec B608
                 param_list.extend(entity_types)
             if not include_future:
-                sql += " AND e.valid_from <= ?"
-                param_list.append(datetime.now().isoformat())
-            sql += " AND (e.valid_to IS NULL OR e.valid_to > ?)"
-            param_list.append((valid_from_after or datetime.now()).isoformat())
+                # Current knowledge only: the valid window must cover now
+                now_iso = datetime.now().isoformat()
+                sql += " AND e.valid_from <= ? AND (e.valid_to IS NULL OR e.valid_to > ?)"
+                param_list.extend([now_iso, now_iso])
             if valid_from_after:
                 sql += " AND e.valid_from >= ?"
                 param_list.append(valid_from_after.isoformat())
@@ -1274,7 +1375,7 @@ class KnowledgeGraph:
 
         results = []
         for row in rows:
-            entity_id, entity_type, _content, rank, data_json, valid_from, valid_to, tx_from = row
+            entity_id, entity_type, _content, rank, data_json, valid_from, valid_to, tx_from, row_id = row
             data = json.loads(data_json)
             vf = datetime.fromisoformat(valid_from) if isinstance(valid_from, str) else valid_from
             content = data.get("content") or self._entity_text_repr(entity_type, data, vf)
@@ -1289,6 +1390,7 @@ class KnowledgeGraph:
                     "valid_to": valid_to,
                     "learned_at": tx_from,
                     "score": min(1.0, -rank / 10.0) if rank else 0.5,
+                    "row_id": row_id,
                 }
             )
         return results
@@ -1323,18 +1425,20 @@ class KnowledgeGraph:
             valid_from_before=valid_from_before,
         )
 
-        # RRF: score = sum(1 / (k + rank)) across both result lists
+        # RRF: score = sum(1 / (k + rank)) across both result lists.
+        # Dedup key is the version row id: several live windows of the same
+        # logical id are distinct results.
         k = 60  # standard RRF constant
         scores: dict[str, float] = {}
         by_id: dict[str, dict] = {}
 
         for rank, r in enumerate(vec_results):
-            eid = r["entity_id"]
+            eid = r.get("row_id") or r["entity_id"]
             scores[eid] = scores.get(eid, 0) + 1.0 / (k + rank + 1)
             by_id[eid] = r
 
         for rank, r in enumerate(kw_results):
-            eid = r["entity_id"]
+            eid = r.get("row_id") or r["entity_id"]
             scores[eid] = scores.get(eid, 0) + 1.0 / (k + rank + 1)
             if eid not in by_id:
                 by_id[eid] = r
@@ -1360,20 +1464,20 @@ class KnowledgeGraph:
         placeholders = ",".join("?" for _ in self.NON_EMBEDDED_TYPES)
         # placeholders derive from a constant (NON_EMBEDDED_TYPES), not user input
         query = (
-            "SELECT e.id, e.entity_type, e.data, e.valid_from "  # nosec B608
+            "SELECT e.row_id, e.id, e.entity_type, e.data, e.valid_from "  # nosec B608
             "FROM entities e "
-            "LEFT JOIN vec_embeddings v ON e.id = v.entity_id "
+            "LEFT JOIN vec_embeddings v ON e.row_id = v.entity_id "
             "WHERE e.tx_to IS NULL AND v.entity_id IS NULL "
             f"AND e.entity_type NOT IN ({placeholders})"
         )
         cursor = self.conn.execute(query, self.NON_EMBEDDED_TYPES)
         count = 0
         for row in cursor.fetchall():
-            entity_id, entity_type, data_json, valid_from_str = row
+            row_id, _entity_id, entity_type, data_json, valid_from_str = row
             data = json.loads(data_json)
             valid_from = datetime.fromisoformat(valid_from_str) if valid_from_str else None
             text = self._entity_text_repr(entity_type, data, valid_from)
-            self._embed_and_store(entity_id, text, entity_type)
+            self._embed_and_store(row_id, text, entity_type)
             count += 1
         if count:
             self.conn.commit()

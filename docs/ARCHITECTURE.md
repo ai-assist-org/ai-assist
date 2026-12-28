@@ -138,7 +138,11 @@ that are not in the spec:
 Bi-temporal SQLite database tracking entities (DCI jobs, Jira tickets,
 conversations, knowledge), relationships, valid time (when a fact is true in
 reality), transaction time (when the agent learned it), and vector embeddings
-for semantic search (`embedding.py`, `context.py`).
+for semantic search (`embedding.py`, `context.py`). Entities are versioned:
+`id` is the logical node and `row_id` the version key, so one key can hold
+several validity windows; `insert_knowledge` closes or clips overlapping live
+windows and appends a new version, and every live window gets its own
+embedding. `upsert_entity` (tool-result cache) stays single-row.
 
 - **Temporal tools**: `kg_snapshot` (point-in-time), `search_knowledge` with
   `since`, `expire_knowledge`.
@@ -150,9 +154,10 @@ for semantic search (`embedding.py`, `context.py`).
   or the session exits (synchronously on exit), as a background task.
   Extraction reuses an existing `project_context` key when a new fact is a
   near-duplicate (semantic similarity ≥ `AiAssistAgent.DEDUP_SIM_THRESHOLD`), so
-  the KG's last-write-wins upsert supersedes it instead of accreting parallel
-  entries. The threshold is deliberately conservative: a false merge overwrites
-  a distinct fact irrecoverably.
+  the KG's upsert supersedes it instead of accreting parallel entries. The
+  threshold is deliberately conservative: a false merge supersedes the prior
+  version, but that version stays in history with a closed transaction window,
+  so nothing is lost irrecoverably.
 - **Auto context injection**: semantically relevant entities are surfaced in
   the per-query context based on query similarity. Bookkeeping types in
   `KnowledgeGraph.NON_EMBEDDED_TYPES` (`tool_result`, `skill_performance`) are

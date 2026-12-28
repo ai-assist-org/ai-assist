@@ -121,16 +121,17 @@ def test_tool_result_entities_not_embedded(kg):
 
 
 def test_backfill_embeddings_for_pre_migration_data(kg):
-    # Insert entity via raw SQL to simulate pre-migration data without embeddings
+    # Insert entity via raw SQL to simulate pre-embedding data
     cursor = kg.conn.cursor()
     cursor.execute(
-        "INSERT INTO entities (id, entity_type, valid_from, tx_from, data) VALUES (?, ?, ?, ?, ?)",
+        "INSERT INTO entities (id, entity_type, valid_from, tx_from, data, row_id) VALUES (?, ?, ?, ?, ?, ?)",
         (
             "old-entity",
             "lesson_learned",
             datetime.now().isoformat(),
             datetime.now().isoformat(),
             '{"key": "old_lesson", "content": "Database migrations need rollback plans", "metadata": {"confidence": 0.9}}',
+            "old-entity-row",
         ),
     )
     kg.conn.commit()

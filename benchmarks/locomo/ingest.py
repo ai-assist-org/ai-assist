@@ -86,7 +86,15 @@ Extract as many facts as possible. If no facts, return {{"insights": []}}
 
 
 def _create_client():
-    """Create Anthropic client, using Vertex AI if configured."""
+    """Create the LLM client following the ai-assist provider configuration."""
+    from ai_assist.config import AiAssistConfig
+
+    config = AiAssistConfig()
+    if getattr(config, "provider", "anthropic") == "openai":
+        from ai_assist.providers.chat import ChatProvider
+
+        return ChatProvider(config)
+
     import os
 
     project_id = os.environ.get("ANTHROPIC_VERTEX_PROJECT_ID")
@@ -102,6 +110,15 @@ def _create_client():
     from anthropic import Anthropic
 
     return Anthropic()
+
+
+def _messages_create(client, model: str, **kwargs):
+    """Call ``client.messages.create`` handling the optional ``model:effort`` suffix."""
+    from ai_assist.config import _split_model_effort
+    from ai_assist.effort import effort_output_config
+
+    base_model, effort = _split_model_effort(model)
+    return client.messages.create(model=base_model or model, **kwargs, **effort_output_config(effort))
 
 
 def _parse_datetime(dt_str: str) -> datetime:
@@ -196,6 +213,21 @@ def _store_conversations(kg, sample: dict, sample_idx: int) -> tuple[int, list[d
     return count, all_turns
 
 
+def _llm_json(client, model: str, prompt: str) -> dict | None:
+    """Request JSON from the model, retrying once on malformed or empty output.
+
+    Reasoning models occasionally emit prose instead of JSON or burn the
+    completion budget on thinking; a single retry recovers most batches.
+    """
+    for attempt in (1, 2):
+        try:
+            response = _messages_create(client, model, max_tokens=16000, messages=[{"role": "user", "content": prompt}])
+            return json.loads(_strip_code_fence(response.content[0].text.strip()))
+        except Exception:
+            logger.exception("LLM JSON parse failed (attempt %d/2)", attempt)
+    return None
+
+
 def _run_synthesis(kg, client, model: str, turns: list[dict], sample_id: str) -> int:
     """Phase B: Run LLM synthesis on batches of turns to extract structured knowledge."""
     count = 0
@@ -210,15 +242,12 @@ def _run_synthesis(kg, client, model: str, turns: list[dict], sample_id: str) ->
 
         prompt = LOCOMO_SYNTHESIS_PROMPT.format(history_text=date_info + "\n" + history_text)
 
-        try:
-            response = client.messages.create(
-                model=model,
-                max_tokens=4000,
-                messages=[{"role": "user", "content": prompt}],
-            )
-            response_text = _strip_code_fence(response.content[0].text.strip())
+        result = _llm_json(client, model, prompt)
+        if result is None:
+            logger.error("Synthesis failed for batch %d-%d", batch_start, batch_start + len(batch))
+            continue
 
-            result = json.loads(response_text)
+        try:
             insights = result.get("insights", [])
 
             for insight in insights:
@@ -289,15 +318,12 @@ def _run_connection_discovery(kg, client, model: str) -> int:
             reports_text="(no reports available — benchmark context)",
         )
 
-        try:
-            response = client.messages.create(
-                model=model,
-                max_tokens=4000,
-                messages=[{"role": "user", "content": prompt}],
-            )
-            response_text = _strip_code_fence(response.content[0].text.strip())
+        result = _llm_json(client, model, prompt)
+        if result is None:
+            logger.error("Connection discovery failed")
+            continue
 
-            result = json.loads(response_text)
+        try:
             connections = result.get("connections", [])
             batch_count = 0
 
