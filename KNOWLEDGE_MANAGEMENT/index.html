@@ -664,6 +664,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#knowledge-versions" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Knowledge Versions
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#point-in-time-snapshots" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1420,6 +1431,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#knowledge-versions" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Knowledge Versions
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#point-in-time-snapshots" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1600,31 +1622,47 @@
 </code></pre></div>
 <h2 id="temporal-queries">Temporal Queries<a class="headerlink" href="#temporal-queries" title="Permanent link">&para;</a></h2>
 <p>The Knowledge Graph uses a bi-temporal model — every entry tracks both when it happened in reality (<code>valid_from</code>/<code>valid_to</code>) and when the agent learned about it (<code>tx_from</code>/<code>tx_to</code>). The agent can query knowledge across time:</p>
+<h3 id="knowledge-versions">Knowledge Versions<a class="headerlink" href="#knowledge-versions" title="Permanent link">&para;</a></h3>
+<p>A knowledge key (e.g. <code>project_context:location</code>) can hold several validity
+windows at once — past, current and future — as separate versions. Saving a
+new window closes or clips the live windows it overlaps, so state succeeds
+naturally: saving "I'm in Prague from Monday" ends an open-ended "I'm in
+Berlin" at Monday. Disjoint windows coexist on the same key. Nothing is
+overwritten: previous versions stay in history, queryable through
+point-in-time snapshots, and <code>internal__search_knowledge(include_future=true)</code>
+recalls every window regardless of when it is valid.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>You: I'm in Berlin this week, and in Prague from next Monday
+<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>Agent: [Calls internal__save_knowledge(key="location", content="User is in Berlin", valid_to="...")]
+<a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>       [Calls internal__save_knowledge(key="location", content="User is in Prague", valid_from="...")]
+<a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a>
+<a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a>You: Where was I last week? Where will I be next week?
+<a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a>Agent: [Answers from the same "location" key's windows]
+</code></pre></div>
 <h3 id="point-in-time-snapshots">Point-in-Time Snapshots<a class="headerlink" href="#point-in-time-snapshots" title="Permanent link">&para;</a></h3>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>You: What did you know yesterday at 3pm?
-<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>Agent: [Calls internal__kg_snapshot(time="2026-06-28T15:00:00", mode="known_at")]
-<a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>
-<a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a>You: What was happening on June 15?
-<a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a>Agent: [Calls internal__kg_snapshot(time="2026-06-15T00:00:00", mode="valid_at")]
+<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>You: What did you know yesterday at 3pm?
+<a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>Agent: [Calls internal__kg_snapshot(time="2026-06-28T15:00:00", mode="known_at")]
+<a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a>
+<a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a>You: What was happening on June 15?
+<a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a>Agent: [Calls internal__kg_snapshot(time="2026-06-15T00:00:00", mode="valid_at")]
 </code></pre></div>
 <p>Two modes:
 - <strong><code>known_at</code></strong>: What the agent believed at that moment (transaction time)
 - <strong><code>valid_at</code></strong>: What was true in reality at that moment (valid time)</p>
 <h3 id="time-filtered-search">Time-Filtered Search<a class="headerlink" href="#time-filtered-search" title="Permanent link">&para;</a></h3>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>You: What have you learned in the past 2 days?
-<a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>Agent: [Calls internal__search_knowledge(since="2026-06-27T00:00:00")]
-<a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a>
-<a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a>You: Any new lessons since Monday?
-<a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a>Agent: [Calls internal__search_knowledge(entity_type="lesson_learned", since="2026-06-23T00:00:00")]
+<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>You: What have you learned in the past 2 days?
+<a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>Agent: [Calls internal__search_knowledge(since="2026-06-27T00:00:00")]
+<a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a>
+<a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a>You: Any new lessons since Monday?
+<a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a>Agent: [Calls internal__search_knowledge(entity_type="lesson_learned", since="2026-06-23T00:00:00")]
 </code></pre></div>
 <h3 id="expiring-knowledge">Expiring Knowledge<a class="headerlink" href="#expiring-knowledge" title="Permanent link">&para;</a></h3>
 <p>The agent can mark entries as outdated or incorrect:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>You: I switched from vim to neovim
-<a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>Agent: [Calls internal__expire_knowledge(entity_id="user_preference:editor", reason="no_longer_valid")]
-<a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a>       [Calls internal__save_knowledge(..., content="User uses neovim")]
-<a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a>
-<a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a>You: Actually, that lesson about Friday failures was wrong
-<a id="__codelineno-7-6" name="__codelineno-7-6" href="#__codelineno-7-6"></a>Agent: [Calls internal__expire_knowledge(entity_id="lesson_learned:dci_friday_failures", reason="retract")]
+<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>You: I switched from vim to neovim
+<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a>Agent: [Calls internal__expire_knowledge(entity_id="user_preference:editor", reason="no_longer_valid")]
+<a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a>       [Calls internal__save_knowledge(..., content="User uses neovim")]
+<a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a>
+<a id="__codelineno-8-5" name="__codelineno-8-5" href="#__codelineno-8-5"></a>You: Actually, that lesson about Friday failures was wrong
+<a id="__codelineno-8-6" name="__codelineno-8-6" href="#__codelineno-8-6"></a>Agent: [Calls internal__expire_knowledge(entity_id="lesson_learned:dci_friday_failures", reason="retract")]
 </code></pre></div>
 <p>Two reasons:
 - <strong><code>no_longer_valid</code></strong>: The fact stopped being true (e.g., user changed preference)
@@ -1632,17 +1670,19 @@
 <h3 id="future-knowledge">Future Knowledge<a class="headerlink" href="#future-knowledge" title="Permanent link">&para;</a></h3>
 <p>The agent can store facts that will become true in the future, optionally
 for a bounded window:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>You: I'll be at a conference in Berlin July 10-12
-<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a>Agent: [Calls internal__save_knowledge(..., valid_from="2026-07-10", valid_to="2026-07-12")]
+<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>You: I'll be at a conference in Berlin July 10-12
+<a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>Agent: [Calls internal__save_knowledge(..., valid_from="2026-07-10", valid_to="2026-07-12")]
 </code></pre></div>
 <p>Once the <code>valid_to</code> date passes, the entry automatically stops appearing in
 current searches and system prompt injection — no need to expire it manually.
 It remains queryable through temporal snapshots (<code>internal__kg_snapshot</code> with
 <code>mode="valid_at"</code>).</p>
-<p>Future-dated knowledge is excluded from normal searches and system prompt injection by default — it only surfaces when its <code>valid_from</code> date arrives. The agent can explicitly query future entries:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>You: What do you know about my upcoming plans?
-<a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>Agent: [Calls internal__search_knowledge(include_future=true)]
+<p>Future-dated knowledge is excluded from normal searches and system prompt injection by default — it only surfaces when its <code>valid_from</code> date arrives. The agent can explicitly recall any window:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a>You: What do you know about my upcoming plans?
+<a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a>Agent: [Calls internal__search_knowledge(include_future=true)]
 </code></pre></div>
+<p><code>include_future=true</code> returns knowledge from all validity windows (past,
+current and future), not just currently valid knowledge.</p>
 <h2 id="agent-tools-internal">Agent Tools (Internal)<a class="headerlink" href="#agent-tools-internal" title="Permanent link">&para;</a></h2>
 <p>The agent has these internal tools (automatically used, not directly callable):</p>
 <p><strong>Knowledge Management:</strong>

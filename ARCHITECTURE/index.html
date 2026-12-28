@@ -1561,7 +1561,11 @@ that are not in the spec:</p>
 <p>Bi-temporal SQLite database tracking entities (DCI jobs, Jira tickets,
 conversations, knowledge), relationships, valid time (when a fact is true in
 reality), transaction time (when the agent learned it), and vector embeddings
-for semantic search (<code>embedding.py</code>, <code>context.py</code>).</p>
+for semantic search (<code>embedding.py</code>, <code>context.py</code>). Entities are versioned:
+<code>id</code> is the logical node and <code>row_id</code> the version key, so one key can hold
+several validity windows; <code>insert_knowledge</code> closes or clips overlapping live
+windows and appends a new version, and every live window gets its own
+embedding. <code>upsert_entity</code> (tool-result cache) stays single-row.</p>
 <ul>
 <li><strong>Temporal tools</strong>: <code>kg_snapshot</code> (point-in-time), <code>search_knowledge</code> with
   <code>since</code>, <code>expire_knowledge</code>.</li>
@@ -1573,9 +1577,10 @@ for semantic search (<code>embedding.py</code>, <code>context.py</code>).</p>
   or the session exits (synchronously on exit), as a background task.
   Extraction reuses an existing <code>project_context</code> key when a new fact is a
   near-duplicate (semantic similarity ≥ <code>AiAssistAgent.DEDUP_SIM_THRESHOLD</code>), so
-  the KG's last-write-wins upsert supersedes it instead of accreting parallel
-  entries. The threshold is deliberately conservative: a false merge overwrites
-  a distinct fact irrecoverably.</li>
+  the KG's upsert supersedes it instead of accreting parallel entries. The
+  threshold is deliberately conservative: a false merge supersedes the prior
+  version, but that version stays in history with a closed transaction window,
+  so nothing is lost irrecoverably.</li>
 <li><strong>Auto context injection</strong>: semantically relevant entities are surfaced in
   the per-query context based on query similarity. Bookkeeping types in
   <code>KnowledgeGraph.NON_EMBEDDED_TYPES</code> (<code>tool_result</code>, <code>skill_performance</code>) are
