@@ -373,7 +373,7 @@ ai-assist
 \textbf{Project Stats}
 \begin{itemize}\scriptsize
   \item 39,000+ lines of production code
-  \item 3,800+ tests across 177 test files
+  \item 3,800+ tests across 175 test files
   \item 22 core dependencies
   \item Pre-commit hooks: black, ruff, mypy, bandit, pylint similarities, pytest, eval replay, portability, action pins, markdown links
   \item Durable event inbox with blocking AWL loops
@@ -1231,9 +1231,8 @@ Success: all CI checks pass
 \begin{itemize}\scriptsize\setlength{\itemsep}{1pt}
   \item Everything is a \alert{trigger + prompt}
   \item Time is just one trigger type
-  \item \textbf{MQTT}: react to IoT / broker messages
-  \item \textbf{D-Bus}: react to Linux system signals
   \item \textbf{File}: react to file/directory changes
+  \item \textbf{MCP}: react to local MCP server events
   \item \textbf{Once}: one-shot future execution
   \item Agent has CRUD tools for triggers
   \item Pluggable: add new event sources via ABC
@@ -1251,14 +1250,14 @@ Success: all CI checks pass
 \begin{lstlisting}[style=json,basicstyle=\ttfamily\fontsize{5}{6}\selectfont,title={\scriptsize event-schedules.json}]
 {
   "event_sources": {
-    "mqtt": {"broker": "localhost", "port": 1883}
+    "file": {}
   },
   "actions": [
     {
-      "name": "CI Alert",
-      "trigger": {"type": "mqtt", "topic": "alerts/#"},
-      "prompt": "Analyze this alert and notify
-        the user if action is needed."
+      "name": "New PDF",
+      "trigger": {"type": "file", "path": "~/Downloads/*.pdf"},
+      "prompt": "Summarize this download and
+        notify the user if action is needed."
     },
     {
       "name": "DCI Check",
@@ -1495,7 +1494,7 @@ for their sandbox.
 \textbf{\color{rhred}Feature-Based Configuration}
 \begin{itemize}\scriptsize
   \item Default: \texttt{git,dci,vertex}
-  \item Opt-in: \texttt{ssh,gpg,gh,dbus,web}
+  \item Opt-in: \texttt{ssh,gpg,gh,web}
   \item \texttt{vertex} mounts only the ADC file, not \texttt{\textasciitilde/.config/gcloud}
   \item Read-only mounts for reference code, skills, or data
   \item Autonomous mode is container-only and explicit
@@ -2069,7 +2068,6 @@ one deterministic script (never by editing the files).
 \toprule
 \textbf{Counted in the logs} & \textbf{Root cause} & \textbf{Fix} \\
 \midrule
-130k MQTT reconnect errors in 2 weeks & Reload storm started duplicate listeners sharing one client id & Serialized reloads, unique client ids, backoff reset only after a stable connection \\
 1,100 \texttt{grep -i}, 650 \texttt{grep -o}, 480 \texttt{grep -r} run in the shell & The internal search tool lacked these options, or did not say it had them & Search a whole tree, ignore case, count, only matching, context; descriptions map grep options \\
 1,500 \texttt{| head}, 580 \texttt{| cut}, 550 \texttt{| tail} & Commands had no output limit & Output limits on \texttt{execute\_command} \\
 48 pipelines exiting 0 while a stage failed & A pipe reports the last command's exit code & Per-stage exit statuses, hidden failures reported \\
@@ -2100,7 +2098,7 @@ A weekly workflow step failing every run, reported as a success & Skill scripts 
   \item \textcolor{green!60!black}{\checkmark} Extended context (1M tokens) + adaptive limits
   \item \textcolor{green!60!black}{\checkmark} Multi-instance support
   \item \textcolor{green!60!black}{\checkmark} AWL workflow execution + visualization
-  \item \textcolor{green!60!black}{\checkmark} \alert{Event-driven actions} (MQTT, D-Bus, File)
+  \item \textcolor{green!60!black}{\checkmark} \alert{Event-driven actions} (File, MCP events)
   \item \textcolor{green!60!black}{\checkmark} Unified trigger + action model
   \item \textcolor{green!60!black}{\checkmark} \alert{Sandbox instances} (podman-compose, per-service credential isolation)
   \item \textcolor{green!60!black}{\checkmark} Hybrid search (FTS5 + vector + RRF fusion)
@@ -2115,7 +2113,7 @@ A weekly workflow step failing every run, reported as a success & Skill scripts 
 \begin{column}{0.48\textwidth}
 \textbf{Future}
 \begin{itemize}\scriptsize\setlength{\itemsep}{1pt}
-  \item More event sources (webhooks, polling)
+  \item More inbox publishers (webhook bridges, polling)
   \item OpenShell policy layer (L7 network rules)
   \item A2A (Agent to Agent) communication
   \item Multi-channel notifications (Slack, Teams)

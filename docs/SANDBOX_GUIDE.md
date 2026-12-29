@@ -171,8 +171,7 @@ ai-assist /sandbox init coding-agent \
 ```
 
 Add `vertex` to the feature list if the agent authenticates to Vertex AI. Do not
-add `ssh` or `dbus`: the inspected sandbox refuses to mount host SSH and D-Bus
-sockets.
+add `ssh`: the inspected sandbox refuses to mount the host SSH agent.
 
 ### Optional: GitHub CLI and GPG
 
@@ -405,7 +404,7 @@ restricted identifiers, and what to do after an egress refusal.
 The default permission mode is `manual`: the agent asks before running commands
 and touching paths. `AI_ASSIST_PERMISSION_MODE=autonomous` removes those inner
 prompts, which is reasonable only because this stack has other boundaries:
-read-only mounts, no host SSH or D-Bus, no direct egress, and an inspected,
+read-only mounts, no host SSH, no direct egress, and an inspected,
 explicit allowlist. It does not stop the agent from reading anything mounted or
 from using its model or GitHub credentials.
 
@@ -693,7 +692,7 @@ ai-assist /sandbox service restart coding-agent
 | Guard fails to start | The host kernel lacks `nfnetlink_queue`, or the base image is stale. Load the module and rebuild with `make sandbox-build`. |
 | `gh auth status` fails | Check that `gh` was enabled at init, `~/.config/gh` exists, and `GITHUB_TOKEN` in `.env` is valid. Confirm the policy allows `api.github.com`. |
 | GPG signing fails with permission errors | The built-in `gpg` feature mounts `~/.gnupg` read-only and cannot start its agent. Use host-side signing or the dedicated writable GPG home from step 4. |
-| SSH or D-Bus feature rejected | `ssh` and `dbus` are incompatible with `egress-proxy`. Use a separate, non-inspected instance if you need them. |
+| SSH feature rejected | `ssh` is incompatible with `egress-proxy`. Use a separate, non-inspected instance if you need it. |
 
 ## 12. Security notes and limits
 

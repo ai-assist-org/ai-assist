@@ -389,10 +389,10 @@ async def test_awl_start_workflow_runs_via_runtime(mock_agent, state_manager, tm
 
 def _make_event_context(**kwargs) -> EventContext:
     defaults = {
-        "source_type": "mqtt",
+        "source_type": "file",
         "event_type": "message",
         "payload": "CPU usage 95%",
-        "metadata": {"topic": "alerts/cpu", "qos": 0},
+        "metadata": {"path": "/tmp/watch/alerts.txt"},
         "timestamp": datetime(2026, 5, 5, 12, 0, 0),
     }
     defaults.update(kwargs)
@@ -403,9 +403,9 @@ def _make_event_context(**kwargs) -> EventContext:
 async def test_run_with_event_context_substitutes_vars(mock_agent, state_manager):
     """Event context variables should be substituted in prompt"""
     task_def = TaskDefinition(
-        name="MQTT Handler",
-        prompt="Analyze alert: ${event.payload} from ${event.topic}",
-        trigger={"type": "mqtt", "topic": "alerts/#"},
+        name="File Watcher",
+        prompt="Analyze alert: ${event.payload} from ${event.path}",
+        trigger={"type": "file", "path": "/tmp/watch/alerts.txt"},
         notify=False,
     )
 
@@ -418,7 +418,7 @@ async def test_run_with_event_context_substitutes_vars(mock_agent, state_manager
     assert result.success is True
     called_prompt = mock_agent.query.call_args[0][0]
     assert "CPU usage 95%" in called_prompt
-    assert "alerts/cpu" in called_prompt
+    assert "/tmp/watch/alerts.txt" in called_prompt
     assert "${event.payload}" not in called_prompt
 
 
@@ -444,9 +444,9 @@ async def test_run_without_event_context_backward_compat(mock_agent, state_manag
 async def test_run_with_event_context_records_source_in_history(mock_agent, state_manager):
     """Event source info should be recorded in state history"""
     task_def = TaskDefinition(
-        name="MQTT Task",
+        name="File Task",
         prompt="Handle: ${event.payload}",
-        trigger={"type": "mqtt", "topic": "t"},
+        trigger={"type": "file", "path": "/tmp/watch/t"},
         notify=False,
     )
 
@@ -459,7 +459,7 @@ async def test_run_with_event_context_records_source_in_history(mock_agent, stat
     history = runner.get_history(limit=1)
     assert len(history) == 1
     result_data = history[0].get("result", history[0])
-    assert result_data.get("event_source") == "mqtt"
+    assert result_data.get("event_source") == "file"
 
 
 @pytest.mark.asyncio
@@ -468,15 +468,15 @@ async def test_substitute_event_vars_with_source_type(mock_agent, state_manager)
     task_def = TaskDefinition(
         name="Test",
         prompt="Source: ${event.source_type}",
-        trigger={"type": "dbus"},
+        trigger={"type": "mcp"},
         notify=False,
     )
 
     mock_agent.query.return_value = "ok"
-    event = _make_event_context(source_type="dbus")
+    event = _make_event_context(source_type="mcp")
 
     runner = TaskRunner(task_def, mock_agent, state_manager)
     await runner.run(event_context=event)
 
     called_prompt = mock_agent.query.call_args[0][0]
-    assert "Source: dbus" in called_prompt
+    assert "Source: mcp" in called_prompt

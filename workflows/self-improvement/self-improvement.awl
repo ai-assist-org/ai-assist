@@ -234,7 +234,7 @@
           ai-assist. JUDGEMENT.
         * traceback -> an exception; the sample has "Type @ file:function".
           A frame in ai-assist's code points at ai-assist; a frame in a
-          third-party library (e.g. aiomqtt) points at its environment or
+          third-party library (e.g. the mcp package) points at its environment or
           configuration. JUDGEMENT.
         * tool_validation_error -> a task called a tool with an invalid
           argument (e.g. empty content): usually the task's wording asks

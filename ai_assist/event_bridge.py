@@ -24,7 +24,7 @@ class BridgeEvent(BaseModel):
     timestamp: datetime
     type: str  # "notify", "context"
     source_task: str
-    source_type: str  # "mqtt", "dbus", "timer"
+    source_type: str  # "file", "mcp", "timer"
     title: str
     body: str
     event_data: dict = {}

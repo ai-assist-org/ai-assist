@@ -87,7 +87,7 @@ Messages, OpenAI Chat Completions, or the Responses API.
 
     ---
 
-    React to the world with triggers from MQTT, D-Bus, and filesystem changes.
+    React to the world with triggers from filesystem changes and MCP server events.
 
 </div>
 

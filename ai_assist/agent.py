@@ -827,8 +827,6 @@ class AiAssistAgent:
 
     def _print_event_source_status(self):
         """Print event source configuration status during startup."""
-        import importlib.util
-
         from .action_loader import ActionLoader
 
         loader = ActionLoader(self.action_tools.schedules_file)
@@ -839,12 +837,7 @@ class AiAssistAgent:
         if not event_actions:
             return
 
-        dep_checks = {
-            "mqtt": ("aiomqtt", "aiomqtt"),
-            "dbus": ("dbus_next", "dbus-next"),
-        }
-
-        for source_type in ("mqtt", "dbus", "file", "mcp"):
+        for source_type in ("file", "mcp"):
             type_actions = [a for a in event_actions if a.trigger_type == source_type]
             if not type_actions:
                 continue
@@ -854,13 +847,6 @@ class AiAssistAgent:
                     len(type_actions),
                     source_type,
                     source_type,
-                )
-            elif source_type in dep_checks and importlib.util.find_spec(dep_checks[source_type][0]) is None:
-                logger.warning(
-                    "%d %s action(s) configured but %s not installed",
-                    len(type_actions),
-                    source_type,
-                    dep_checks[source_type][1],
                 )
             else:
                 console_print(f"✓ {len(type_actions)} {source_type} event action(s) ready")

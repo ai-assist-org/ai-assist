@@ -39,7 +39,7 @@
 # <config_dir>/.env) only the
 # AI_ASSIST_MODEL*, AI_ASSIST_QUERY_TIMEOUT and AI_ASSIST_PERMISSION_MODE
 # settings are read; for event sources only the type
-# and broker host are shown. Nothing else is printed or copied.
+# is shown. Nothing else is printed or copied.
 set -euo pipefail
 
 mode="${1:?usage: $0 lint|gate <config_dir> <signals_jsonl> <proposals_dir> <source_dir>}"
@@ -232,13 +232,7 @@ if mode == "lint":
     sources = load_json(os.path.join(cfg, "event-schedules.json"), {}).get("event_sources", {})
     for kind, conf in sorted(sources.items()):
         if conf:
-            host = conf.get("broker") or conf.get("host") or ""
-            print(f"INFO event source {kind} configured{(' (broker ' + host + ')') if host else ''}")
-    errors = sum(s["count"] for s in signals if s.get("kind") == "signal" and s.get("event") == "error_log"
-                 and "mqtt" in s.get("task", ""))
-    if errors:
-        print(f"LINT event source mqtt: {errors} connection errors in the window: fix the broker settings or disable it")
-        n += 1
+            print(f"INFO event source {kind} configured")
     skills = [{"name": sk.get("name"), "path": sk.get("cache_path")}
               for sk in load_json(os.path.join(cfg, "installed-skills.json"), {}).get("skills", [])]
     for name, data in (("allowed_commands.json", allowed_cmds), ("allowed_paths.json", allowed_paths),

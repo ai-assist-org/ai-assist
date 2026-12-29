@@ -50,19 +50,19 @@ def _result(success=True, output="ok"):
     return r
 
 
-def _event(topic="home/sensor", payload="hello"):
+def _event(path="/tmp/watch/sensor", payload="hello"):
     return EventContext(
-        source_type="mqtt",
+        source_type="file",
         event_type="message",
         payload=payload,
-        metadata={"topic": topic},
+        metadata={"path": path},
     )
 
 
-def _mqtt_action(name="sensor_action", topic="home/sensor", enabled=True):
+def _file_action(name="sensor_action", path="/tmp/watch/sensor", enabled=True):
     return ActionDefinition(
         name=name,
-        trigger={"type": "mqtt", "topic": topic},
+        trigger={"type": "file", "path": path},
         prompt="React to sensor",
         enabled=enabled,
     )
@@ -134,20 +134,20 @@ async def test_reload_skips_disabled_action(mock_agent, state_manager, tmp_path)
 
 
 async def test_start_event_sources_warns_without_configs(scheduler):
-    scheduler.actions = [_mqtt_action()]
+    scheduler.actions = [_file_action()]
     scheduler.loader.load_event_source_configs = MagicMock(return_value={})
     await scheduler._start_event_sources()
     assert scheduler.event_source_manager is None
 
 
 async def test_start_event_sources_subscribes_actions(scheduler):
-    scheduler.actions = [_mqtt_action()]
-    scheduler.loader.load_event_source_configs = MagicMock(return_value={"mqtt": {"broker": "localhost"}})
+    scheduler.actions = [_file_action()]
+    scheduler.loader.load_event_source_configs = MagicMock(return_value={"file": {}})
 
     manager = MagicMock()
     manager.get_source.return_value = MagicMock()
     manager.start = AsyncMock()
-    manager._sources = {"mqtt": object()}
+    manager._sources = {"file": object()}
 
     with patch("ai_assist.action_scheduler.EventSourceManager", return_value=manager):
         await scheduler._start_event_sources()
@@ -159,7 +159,7 @@ async def test_start_event_sources_subscribes_actions(scheduler):
 
 async def test_start_event_sources_no_event_actions_returns(scheduler):
     scheduler.actions = []
-    scheduler.loader.load_event_source_configs = MagicMock(return_value={"mqtt": {}})
+    scheduler.loader.load_event_source_configs = MagicMock(return_value={"file": {}})
     await scheduler._start_event_sources()
     assert scheduler.event_source_manager is None
 
@@ -168,7 +168,7 @@ async def test_start_event_sources_no_event_actions_returns(scheduler):
 
 
 async def test_handle_event_debounces_and_recancels(scheduler):
-    action = _mqtt_action()
+    action = _file_action()
     scheduler.actions = [action]
     scheduler._debounced_execute = AsyncMock()
 
@@ -189,9 +189,9 @@ async def test_handle_event_debounces_and_recancels(scheduler):
 async def test_handle_event_skips_disabled_executing_and_cooldown(scheduler):
     import time
 
-    disabled = _mqtt_action(name="disabled", enabled=False)
-    executing = _mqtt_action(name="executing")
-    cooling = _mqtt_action(name="cooling")
+    disabled = _file_action(name="disabled", enabled=False)
+    executing = _file_action(name="executing")
+    cooling = _file_action(name="cooling")
     scheduler.actions = [disabled, executing, cooling]
     scheduler._executing.add("executing")
     scheduler._last_completed["cooling"] = time.monotonic()
@@ -203,11 +203,11 @@ async def test_handle_event_skips_disabled_executing_and_cooldown(scheduler):
 
 
 async def test_handle_event_ignores_non_matching(scheduler):
-    action = _mqtt_action(topic="home/other")
+    action = _file_action(path="home/other")
     scheduler.actions = [action]
     scheduler._debounced_execute = AsyncMock()
 
-    await scheduler._handle_event(_event(topic="home/sensor"))
+    await scheduler._handle_event(_event(path="/tmp/watch/sensor"))
 
     assert scheduler._debounce_tasks == {}
 
@@ -216,7 +216,7 @@ async def test_handle_event_ignores_non_matching(scheduler):
 
 
 async def test_debounced_execute_single_event(scheduler):
-    action = _mqtt_action()
+    action = _file_action()
     event = _event()
     scheduler._debounce_events[action.name] = [event]
     scheduler.engine.execute_action.return_value = _result(success=True)
@@ -232,7 +232,7 @@ async def test_debounced_execute_single_event(scheduler):
 
 
 async def test_debounced_execute_combines_multiple_events_and_reports_failure(scheduler):
-    action = _mqtt_action()
+    action = _file_action()
     scheduler._debounce_events[action.name] = [_event(payload="one"), _event(payload="two")]
     scheduler.engine.execute_action.return_value = _result(success=False, output="err")
 
@@ -245,14 +245,14 @@ async def test_debounced_execute_combines_multiple_events_and_reports_failure(sc
 
 
 async def test_debounced_execute_no_events_returns_early(scheduler):
-    action = _mqtt_action()
+    action = _file_action()
     with patch("ai_assist.action_scheduler.asyncio.sleep", new_callable=AsyncMock):
         await scheduler._debounced_execute(action, 3.0)
     scheduler.engine.execute_action.assert_not_awaited()
 
 
 async def test_debounced_execute_handles_exception(scheduler):
-    action = _mqtt_action()
+    action = _file_action()
     scheduler._debounce_events[action.name] = [_event()]
     scheduler.engine.execute_action.side_effect = RuntimeError("boom")
 
@@ -387,14 +387,14 @@ async def test_schedule_timer_interval_recovers_from_error(scheduler):
 
 
 async def test_execute_timer_action_success_with_output(scheduler):
-    action = _mqtt_action()
+    action = _file_action()
     scheduler.engine.execute_action.return_value = _result(success=True, output="details")
     await scheduler._execute_timer_action(action)
     assert action.name not in scheduler._executing
 
 
 async def test_execute_timer_action_failure(scheduler):
-    action = _mqtt_action()
+    action = _file_action()
     scheduler.engine.execute_action.return_value = _result(success=False, output="failed reason")
     await scheduler._execute_timer_action(action)
     assert action.name not in scheduler._executing
@@ -404,7 +404,7 @@ async def test_execute_timer_action_failure(scheduler):
 
 
 def test_finish_once_handles_error(scheduler):
-    action = _mqtt_action()
+    action = _file_action()
     scheduler.loader.load_actions = MagicMock(side_effect=RuntimeError("boom"))
     scheduler._finish_once(action, success=True)  # should not raise
 
@@ -638,15 +638,15 @@ async def test_concurrent_reloads_leave_one_timer_per_action(mock_agent, state_m
 
 
 async def test_starting_event_sources_stops_the_previous_manager(scheduler):
-    scheduler.actions = [_mqtt_action()]
-    scheduler.loader.load_event_source_configs = MagicMock(return_value={"mqtt": {"broker": "localhost"}})
+    scheduler.actions = [_file_action()]
+    scheduler.loader.load_event_source_configs = MagicMock(return_value={"file": {}})
     previous = MagicMock()
     previous.stop = AsyncMock()
     scheduler.event_source_manager = previous
 
     manager = MagicMock()
     manager.start = AsyncMock()
-    manager._sources = {"mqtt": object()}
+    manager._sources = {"file": object()}
     with patch("ai_assist.action_scheduler.EventSourceManager", return_value=manager):
         await scheduler._start_event_sources()
 

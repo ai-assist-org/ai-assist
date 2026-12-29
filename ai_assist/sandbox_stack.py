@@ -55,7 +55,6 @@ RESERVED_ENV_PREFIXES = (
     "ANTHROPIC_",
     "CLOUDSDK_",
     "DCI_",
-    "DBUS_",
     "GH_",
     "GIT_",
     "GITHUB_",

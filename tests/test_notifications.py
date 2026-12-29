@@ -183,8 +183,5 @@ async def test_desktop_notification():
     channel = DesktopNotificationChannel()
     result = await channel.send(notification)
 
-    # Should return bool (success depends on platform and notify-send availability)
+    # Should return bool (success depends on the platform's native APIs)
     assert isinstance(result, bool)
-
-    # On Linux with notify-send, should succeed
-    # On other platforms or without notify-send, may fail gracefully

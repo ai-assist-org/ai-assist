@@ -236,23 +236,6 @@ class TestBuildCompose:
         assert compose["services"]["ai-assist"]["security_opt"] == ["no-new-privileges:true"]
         assert compose["services"]["ai-assist"]["cap_drop"] == ["ALL"]
 
-    def test_dbus_adds_socket_and_env(self):
-        compose = _build_compose({"dbus"})
-        volumes = compose["services"]["ai-assist"]["volumes"]
-        env = compose["services"]["ai-assist"]["environment"]
-        assert any("dbus-socket" in v for v in volumes)
-        assert env["DBUS_SESSION_BUS_ADDRESS"] == "unix:path=/dbus-socket"
-
-    def test_dbus_disables_selinux(self):
-        compose = _build_compose({"dbus"})
-        security_opt = compose["services"]["ai-assist"].get("security_opt", [])
-        assert "label=disable" in security_opt
-
-    def test_ssh_and_dbus_no_duplicate_selinux(self):
-        compose = _build_compose({"ssh", "dbus"})
-        security_opt = compose["services"]["ai-assist"].get("security_opt", [])
-        assert security_opt.count("label=disable") == 1
-
     def test_gpg_adds_volume(self):
         compose = _build_compose({"gpg"})
         volumes = compose["services"]["ai-assist"]["volumes"]
@@ -491,7 +474,7 @@ class TestParseFeatures:
         assert _parse_features(None) == DEFAULT_FEATURES
 
     def test_defaults_exclude_host_access_features(self):
-        assert not DEFAULT_FEATURES & {"ssh", "gpg", "gh", "dbus"}
+        assert not DEFAULT_FEATURES & {"ssh", "gpg", "gh", "web"}
         assert DEFAULT_FEATURES <= ALL_FEATURES
 
     def test_single_feature(self):
@@ -633,11 +616,11 @@ class TestSandboxInit:
 
         compose = yaml.safe_load((tmp_path / "defaults" / "compose.yaml").read_text())
         volumes = compose["services"]["ai-assist"]["volumes"]
-        assert not any(".ssh" in v or "ssh-agent" in v or "dbus" in v or ".gnupg" in v for v in volumes)
+        assert not any(".ssh" in v or "ssh-agent" in v or ".gnupg" in v for v in volumes)
         assert any("gcloud" in v for v in volumes)
         assert "dci-mcp-server" in compose["services"]
 
-    @pytest.mark.parametrize("feature", ["ssh", "dbus", "gpg", "gh", "web"])
+    @pytest.mark.parametrize("feature", ["ssh", "gpg", "gh", "web"])
     def test_init_warns_about_host_access_features(self, tmp_path, capsys, feature):
         with patch.dict("os.environ", {"AI_ASSIST_INSTANCES_DIR": str(tmp_path)}):
             sandbox_init("risky", features={feature})

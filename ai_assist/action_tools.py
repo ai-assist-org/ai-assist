@@ -74,12 +74,12 @@ class ActionTools:
                 "name": "internal__create_action",
                 "_readonly": False,
                 "description": (
-                    "Create an event-driven action with an advanced trigger (mqtt, dbus, interval_range). "
+                    "Create an event-driven action with an advanced trigger (file, mcp, interval_range). "
                     "For recurring actions in a specific time zone, use type 'schedule' with at (HH:MM), "
                     "days (daily, weekdays or comma-separated day names) and timezone (UTC or an IANA name). "
                     "For simple daily/hourly recurring monitors, prefer internal__create_monitor. "
                     "For one-time future actions, prefer internal__schedule_action. "
-                    "Trigger types: 'mqtt' (topic: 'alerts/#'), 'dbus' (interface, signal), "
+                    "Trigger types: 'file' (path: '~/.ai-assist/watch/*'), 'mcp' (server, event), "
                     "'interval_range' (every: '1h', between: '9:00', and: '18:00')."
                 ),
                 "input_schema": {
@@ -111,7 +111,7 @@ class ActionTools:
                     "properties": {
                         "trigger_type": {
                             "type": "string",
-                            "description": "Filter by trigger type (interval, schedule, mqtt, dbus, once, etc.)",
+                            "description": "Filter by trigger type (interval, schedule, file, mcp, once, etc.)",
                         },
                     },
                 },

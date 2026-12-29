@@ -38,8 +38,8 @@ Five subsystems:
    vector embeddings for entities, change detection and memory.
 4. **Agent Skills** (`skills_loader.py`, `skills_manager.py`) — agentskills.io
    skills with optional sandboxed scripts.
-5. **Event sources** (`event_sources.py`, `event_source_mqtt.py`,
-   `event_source_dbus.py`, `event_source_file.py`) — reactive task triggering.
+5. **Event sources** (`event_sources.py`,
+   `event_source_file.py`) — reactive task triggering.
 
 Interaction modes: **interactive** (`tui_interactive.py`), **plan mode**
 (`plan_mode.py`, `/plan`), **monitor** (`monitors.py`, `task_runner.py`),
@@ -295,7 +295,7 @@ The ai-assist container never sees MCP server credentials.
   `compose.yaml`/`.env` and a bind-mounted `sandbox/` directory.
 - **Readiness**: `_wait_for_mcp_servers()` polls TCP ports before launching.
 - **CLI**: `ai-assist /sandbox init|run|stop|list|delete|service`.
-- **Features**: `--features=ssh,gpg,git,gh,dci,dbus,web` (default
+- **Features**: `--features=ssh,gpg,git,gh,dci,web` (default
   `git,dci,vertex`; `web` enables `internal__web_search`/`web_fetch`, off
   otherwise so an autonomous agent cannot send private work to search
   providers). Vertex AI (gcloud) is always included.
@@ -350,9 +350,8 @@ Everything is a **trigger + prompt** stored in
   since overlapping reloads would leave untracked duplicate timers.
 - **ActionLoader** (`action_loader.py`) — load/save, auto-migration.
 - **ActionTools** (`action_tools.py`) — agent CRUD tools.
-- **EventSource** ABC (`event_sources.py`) — MQTT (`ai-assist[mqtt]`), D-Bus
-  (`ai-assist[dbus]`), file/glob (`watchdog`, no extra deps). MQTT pulls in
-  `aiomqtt`, D-Bus in `dbus-next`.
+- **EventSource** ABC (`event_sources.py`) — file/glob (`watchdog`, no extra
+  deps) and MCP event-bridge notifications.
 
 Configuration shape and examples are in
 [README § Event-Driven Actions](https://github.com/ai-assist-org/ai-assist/blob/main/README.md#event-driven-actions) and
@@ -522,7 +521,7 @@ ai_assist/
 ├── action_*.py                # Action model, engine, scheduler, loader, tools
 ├── awl_executor.py            # Shared AWL script execution
 ├── event_sources.py           # Pluggable event source system
-├── event_source_*.py          # MQTT, D-Bus, file sources
+├── event_source_*.py          # file, MCP sources
 ├── background_tasks.py        # Background task manager
 ├── background_task_tools.py   # Background task tools
 ├── *_tools.py                 # Tool implementations

@@ -24,9 +24,10 @@ def tools(temp_json_file):
 def seeded_tools(temp_json_file):
     data = {
         "version": "2.0",
+        "event_sources": {"file": {}},
         "actions": [
             {"name": "Monitor", "trigger": {"type": "interval", "every": "5m"}, "prompt": "Check stuff"},
-            {"name": "Alert", "trigger": {"type": "mqtt", "topic": "alerts/#"}, "prompt": "Handle alert"},
+            {"name": "Alert", "trigger": {"type": "file", "path": "/tmp/watch/alerts"}, "prompt": "Handle alert"},
         ],
     }
     temp_json_file.write_text(json.dumps(data))
@@ -46,14 +47,18 @@ class TestCreateAction:
         assert data["actions"][0]["name"] == "DCI Check"
 
     @pytest.mark.asyncio
-    async def test_create_mqtt_action(self, tools):
-        tools.schedules_file.write_text(json.dumps({"event_sources": {"mqtt": {"broker": "localhost"}}, "actions": []}))
+    async def test_create_file_action(self, tools):
+        tools.schedules_file.write_text(json.dumps({"event_sources": {"file": {}}, "actions": []}))
         result = await tools.execute_tool(
             "internal__create_action",
-            {"name": "Alert Handler", "trigger": {"type": "mqtt", "topic": "alerts/#"}, "prompt": "Handle alert"},
+            {
+                "name": "Alert Handler",
+                "trigger": {"type": "file", "path": "/tmp/watch/alerts"},
+                "prompt": "Handle alert",
+            },
         )
         assert "Created" in result
-        assert "mqtt" in result
+        assert "file" in result
 
     @pytest.mark.asyncio
     async def test_create_duplicate_name(self, seeded_tools):
@@ -94,7 +99,7 @@ class TestListActions:
 
     @pytest.mark.asyncio
     async def test_list_filtered(self, seeded_tools):
-        result = await seeded_tools.execute_tool("internal__list_actions", {"trigger_type": "mqtt"})
+        result = await seeded_tools.execute_tool("internal__list_actions", {"trigger_type": "file"})
         assert "Alert" in result
         assert "Monitor" not in result
 
@@ -207,7 +212,7 @@ class TestGetActionStatus:
         {"trigger": {"type": "interval", "every": 45}},
         {"trigger": {"type": "interval_range", "every": "30m", "between": "18:00", "and": "09:00"}},
         {"trigger": {"type": "interval_range", "every": "30m", "between": "09:00", "and": "18:00", "timezone": "UTC"}},
-        {"trigger": {"type": "mqtt", "topic": "alerts", "payload_regex": "["}},
+        {"trigger": {"type": "file", "path": "alerts", "payload_regex": "["}},
     ],
 )
 async def test_invalid_writes_are_rejected(seeded_tools: ActionTools, operation: str, invalid: dict) -> None:
@@ -302,8 +307,6 @@ async def test_schedule_roundtrip_preserves_unrelated_entries(seeded_tools: Acti
         {"type": "interval", "every": "5m"},
         {"type": "interval_range", "every": "30m", "between": "09:00", "and": "18:00"},
         {"type": "startup"},
-        {"type": "mqtt", "topic": "alerts/#"},
-        {"type": "dbus", "interface": "org.example.Test", "signal": "Changed"},
         {"type": "file", "path": "~/incoming"},
         {"type": "mcp", "server": "demo", "event": "update"},
     ],
@@ -334,7 +337,7 @@ async def test_create_then_reject_misspelled_timezone(tools: ActionTools) -> Non
 async def test_event_source_must_exist(tools: ActionTools) -> None:
     result = await tools.execute_tool(
         "internal__create_action",
-        {"name": "unreachable", "prompt": "test", "trigger": {"type": "mqtt", "topic": "alerts/#"}},
+        {"name": "unreachable", "prompt": "test", "trigger": {"type": "file", "path": "/tmp/watch/alerts"}},
     )
     assert result.startswith("Error:") and "event_sources" in result
     assert not tools.schedules_file.exists()

@@ -12,7 +12,7 @@ from .event_sources import EventContext
 from .tasks import TaskLoader
 
 TRIGGER_TYPES_TIME = {"interval", "schedule", "interval_range", "once"}
-TRIGGER_TYPES_EVENT = {"mqtt", "dbus", "file", "mcp"}
+TRIGGER_TYPES_EVENT = {"file", "mcp"}
 # Fires once when the scheduler starts; the action is expected to run for the
 # whole life of the service (typically an endless AWL event loop).
 TRIGGER_TYPES_STARTUP = {"startup"}
@@ -25,8 +25,6 @@ _TRIGGER_FIELDS = {
     "once": {"at"},
     "interval": {"every"},
     "interval_range": {"every", "between", "and", "days"},
-    "mqtt": {"topic"} | _FILTERS,
-    "dbus": {"bus", "interface", "signal", "path"} | _FILTERS,
     "file": {"path"} | _FILTERS,
     "mcp": {"server", "event", "arguments"} | _FILTERS,
     "startup": {"respawn", "respawn_delay"},
@@ -120,8 +118,6 @@ class ActionDefinition(BaseModel):
                 raise ValueError(f"Trigger field '{key}' must be a non-empty string")
         if "payload_regex" in self.trigger:
             re.compile(self.trigger["payload_regex"])
-        if "bus" in self.trigger and self.trigger["bus"] not in ("session", "system"):
-            raise ValueError("D-Bus bus must be session or system")
         if "respawn_delay" in self.trigger and not math.isfinite(self.trigger["respawn_delay"]):
             raise ValueError("Invalid respawn_delay")
         if "every" in self.trigger and not re.fullmatch(
@@ -172,16 +168,6 @@ class ActionDefinition(BaseModel):
         elif trigger_type == "once":
             if "at" not in self.trigger:
                 raise ValueError("Once trigger requires 'at' field")
-
-        elif trigger_type == "mqtt":
-            if "topic" not in self.trigger:
-                raise ValueError("MQTT trigger requires 'topic' field")
-
-        elif trigger_type == "dbus":
-            if "interface" not in self.trigger:
-                raise ValueError("D-Bus trigger requires 'interface' field")
-            if "signal" not in self.trigger:
-                raise ValueError("D-Bus trigger requires 'signal' field")
 
         elif trigger_type == "file":
             if "path" not in self.trigger:
@@ -270,35 +256,12 @@ class TriggerMatcher:
         if trigger_type != event.source_type:
             return False
 
-        if trigger_type == "mqtt":
-            return self._match_mqtt(event, trigger)
-        if trigger_type == "dbus":
-            return self._match_dbus(event, trigger)
         if trigger_type == "file":
             return self._match_file(event, trigger)
         if trigger_type == "mcp":
             return self._match_mcp(event, trigger)
 
         return False
-
-    def _match_mqtt(self, event: EventContext, trigger: dict[str, Any]) -> bool:
-        event_topic = event.metadata.get("topic", "")
-        trigger_topic = trigger.get("topic", "")
-
-        if not self._mqtt_topic_matches(event_topic, trigger_topic):
-            return False
-
-        return self._match_payload_filters(event, trigger)
-
-    def _match_dbus(self, event: EventContext, trigger: dict[str, Any]) -> bool:
-        if event.metadata.get("interface") != trigger.get("interface"):
-            return False
-        if event.metadata.get("signal") != trigger.get("signal"):
-            return False
-        if "path" in trigger and event.metadata.get("path") != trigger["path"]:
-            return False
-
-        return self._match_payload_filters(event, trigger)
 
     def _match_file(self, event: EventContext, trigger: dict[str, Any]) -> bool:
         from .event_source_file import _path_matches_pattern
@@ -327,25 +290,3 @@ class TriggerMatcher:
             if not re.search(trigger["payload_regex"], event.payload):
                 return False
         return True
-
-    @staticmethod
-    def _mqtt_topic_matches(event_topic: str, pattern: str) -> bool:
-        if pattern == event_topic:
-            return True
-        if "#" not in pattern and "+" not in pattern:
-            return False
-
-        pattern_parts = pattern.split("/")
-        topic_parts = event_topic.split("/")
-
-        for i, p in enumerate(pattern_parts):
-            if p == "#":
-                return True
-            if i >= len(topic_parts):
-                return False
-            if p == "+":
-                continue
-            if p != topic_parts[i]:
-                return False
-
-        return len(pattern_parts) == len(topic_parts)

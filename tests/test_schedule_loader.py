@@ -319,8 +319,8 @@ class TestScheduleLoader:
         data = {
             "version": "1.0",
             "event_sources": {
-                "mqtt": {"broker": "localhost", "port": 1883},
-                "dbus": {"bus": "session"},
+                "file": {"debounce_seconds": 1.0},
+                "mcp": {},
             },
             "monitors": [],
             "tasks": [],
@@ -330,9 +330,9 @@ class TestScheduleLoader:
         loader = ScheduleLoader(temp_json_file)
         configs = loader.load_event_source_configs()
 
-        assert "mqtt" in configs
-        assert configs["mqtt"]["broker"] == "localhost"
-        assert configs["dbus"]["bus"] == "session"
+        assert "file" in configs
+        assert configs["file"]["debounce_seconds"] == 1.0
+        assert "mcp" in configs
 
     def test_load_event_source_configs_missing(self, temp_json_file):
         """Test event_sources defaults to empty dict when missing"""
@@ -350,9 +350,9 @@ class TestScheduleLoader:
             "version": "1.0",
             "monitors": [
                 {
-                    "name": "MQTT Monitor",
+                    "name": "File Monitor",
                     "prompt": "Handle: ${event.payload}",
-                    "trigger": {"type": "mqtt", "topic": "alerts/#"},
+                    "trigger": {"type": "file", "path": "/tmp/watch/alerts.txt"},
                 }
             ],
             "tasks": [],
@@ -364,7 +364,7 @@ class TestScheduleLoader:
 
         assert len(monitors) == 1
         assert monitors[0].is_event_triggered is True
-        assert monitors[0].trigger == {"type": "mqtt", "topic": "alerts/#"}
+        assert monitors[0].trigger == {"type": "file", "path": "/tmp/watch/alerts.txt"}
         assert monitors[0].interval is None
 
     def test_load_mixed_timer_and_triggered(self, temp_json_file):
@@ -374,9 +374,9 @@ class TestScheduleLoader:
             "monitors": [
                 {"name": "Timer", "prompt": "Check stuff", "interval": "5m"},
                 {
-                    "name": "MQTT",
+                    "name": "File",
                     "prompt": "Handle: ${event.payload}",
-                    "trigger": {"type": "mqtt", "topic": "t"},
+                    "trigger": {"type": "file", "path": "/tmp/watch/t"},
                 },
             ],
             "tasks": [],

@@ -6,7 +6,7 @@
 #       Lint the live file and save a snapshot of its "actions" as
 #       <proposals_dir>/live-event-schedules.json (the model cannot read the
 #       config dir, but may read the proposals dir). The snapshot leaves out
-#       "event_sources": it holds broker credentials.
+#       "event_sources": proposals never change them.
 #   awl-check-schedules.sh gate <config_dir> <proposals_dir> <source_dir>
 #       Check every <proposals_dir>/NN-event-schedules.json proposal against the
 #       live file: valid JSON, every action accepted by ai-assist's loader,
