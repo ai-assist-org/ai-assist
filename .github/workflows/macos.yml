@@ -7,7 +7,6 @@ on:
   pull_request:
     branches: [main]
     paths:
-      - .github/workflows/macos.yml
       - ai_assist/event_inbox.py
       - ai_assist/transform_harness.py
       - ai_assist/transform_tools.py
