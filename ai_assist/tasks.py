@@ -312,6 +312,9 @@ class TaskLoader:
         except (ValueError, AttributeError) as e:
             raise ValueError(f"Invalid end time: '{end_str}'") from e
 
+        if end_time <= start_time:
+            raise ValueError("Interval range end must be after the start")
+
         # Parse optional days
         days = None
         if days_str:

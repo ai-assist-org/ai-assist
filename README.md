@@ -506,6 +506,9 @@ Recurring `schedule` triggers use local time by default. Add `"timezone": "UTC"`
 or an IANA name such as `"Europe/Paris"` inside `trigger` to interpret both
 the time and the weekdays in that zone. See [recurring schedules](docs/SCHEDULED_ACTIONS.md#recurring-schedules).
 
+Scheduling tools reject unknown fields, unsupported time zones and invalid
+times before writing. A one-time trigger needs a future local date and time.
+
 When `notify` is true, you'll receive notifications on task completion via:
 - **desktop**: System notifications (notify-send on Linux)
 - **file**: Append to `~/.ai-assist/notifications.log`

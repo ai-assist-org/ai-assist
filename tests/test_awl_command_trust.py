@@ -231,7 +231,7 @@ async def test_action_engine_trusts_only_the_approved_prompt(named_script):
 
 
 def _action(prompt="report.awl", name="a1"):
-    return {"name": name, "trigger": {"type": "mqtt", "topic": "x/#"}, "prompt": prompt}
+    return {"name": name, "trigger": {"type": "interval", "every": "1h"}, "prompt": prompt}
 
 
 @pytest.mark.asyncio
@@ -255,14 +255,14 @@ async def test_create_awl_action_rejected_by_user(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_create_awl_action_after_confirmation(tmp_path):
+async def test_create_awl_action_after_confirmation(tmp_path, named_script):
     confirm = AsyncMock(return_value=True)
     tools = ActionTools(schedules_file=tmp_path / "s.json", confirm=confirm)
 
-    result = await tools.execute_tool("internal__create_action", _action())
+    result = await tools.execute_tool("internal__create_action", _action(prompt=str(named_script)))
 
     assert result.startswith("Created")
-    assert "report.awl" in confirm.await_args.args[0]
+    assert str(named_script) in confirm.await_args.args[0]
 
 
 @pytest.mark.asyncio
