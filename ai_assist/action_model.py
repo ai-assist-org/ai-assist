@@ -88,8 +88,7 @@ class ActionDefinition(BaseModel):
                 raise ValueError("Schedule trigger requires 'at' field")
             if "days" not in self.trigger:
                 raise ValueError("Schedule trigger requires 'days' field")
-            schedule_str = f"{self.trigger['at']} on {self.trigger['days']}"
-            TaskLoader.parse_time_schedule(schedule_str)
+            TaskLoader.parse_schedule_trigger(self.trigger)
 
         elif trigger_type == "interval_range":
             if "every" not in self.trigger:

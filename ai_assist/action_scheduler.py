@@ -2,7 +2,7 @@
 
 import asyncio
 import logging
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from .action_engine import ActionEngine
@@ -272,7 +272,7 @@ class ActionScheduler:
     async def _sleep_until(self, target: datetime) -> None:
         """Sleep until target wall-clock time, resilient to system suspend."""
         while self.running:
-            remaining = (target - datetime.now()).total_seconds()
+            remaining = (target - datetime.now(target.tzinfo)).total_seconds()
             if remaining <= 0:
                 return
             self._resume_event.clear()
@@ -312,12 +312,10 @@ class ActionScheduler:
                     break
 
                 elif trigger_type == "schedule":
-                    schedule_str = f"{trigger['at']} on {trigger['days']}"
-                    schedule = TaskLoader.parse_time_schedule(schedule_str)
+                    schedule = TaskLoader.parse_schedule_trigger(trigger)
                     next_run = TaskLoader.calculate_next_run(schedule)
-                    if (next_run - datetime.now()).total_seconds() > 0:
-                        logger.info("%s: next run at %s", action.name, next_run.strftime("%Y-%m-%d %H:%M"))
-                        await self._sleep_until(next_run)
+                    logger.info("%s: next run at %s", action.name, next_run.isoformat(timespec="minutes"))
+                    await self._sleep_until(next_run)
 
                 elif trigger_type == "interval_range":
                     range_str = f"{trigger['every']} between {trigger['between']} and {trigger['and']}"
@@ -489,23 +487,31 @@ class ActionScheduler:
                 continue
 
             try:
-                schedule_str = f"{action.trigger['at']} on {action.trigger['days']}"
-                schedule = TaskLoader.parse_time_schedule(schedule_str)
+                schedule = TaskLoader.parse_schedule_trigger(action.trigger)
             except ValueError, KeyError:
+                logger.exception("Invalid schedule for %s", action.name)
                 continue
 
-            last_scheduled = TaskLoader.calculate_next_run(schedule, from_time=lookback)
-            if last_scheduled > now:
+            deadline = now.astimezone(UTC) if "timezone" in schedule else now
+            last_scheduled = TaskLoader.calculate_next_run(schedule, deadline - _CATCH_UP_WINDOW)
+            if last_scheduled > deadline:
                 continue
+            if "timezone" in schedule:
+                # A short DST day can put two occurrences in the catch-up window.
+                following = TaskLoader.calculate_next_run(schedule, last_scheduled)
+                if following <= deadline:
+                    last_scheduled = following
 
             state_key = ActionEngine._state_key(action)
             last_run_state = self.state_manager.get_monitor_state(state_key)
-            if last_run_state.last_check and last_run_state.last_check >= last_scheduled:
-                if last_run_state.last_results.get("last_success", True):
-                    continue
+            last_check = last_run_state.last_check
+            if last_check and "timezone" in schedule:
+                last_check = last_check.astimezone(UTC)
+            if last_check and last_check >= last_scheduled and last_run_state.last_results.get("last_success", True):
+                continue
 
             logger.info(
-                "Running missed action: %s (was due at %s)", action.name, last_scheduled.strftime("%Y-%m-%d %H:%M")
+                "Running missed action: %s (was due at %s)", action.name, last_scheduled.isoformat(timespec="minutes")
             )
             try:
                 await self.engine.execute_action(action)

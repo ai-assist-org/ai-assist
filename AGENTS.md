@@ -77,6 +77,7 @@ The full tree is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#code-map).
 ### Tools
 - Record interactive screenshot decisions by origin, using `approved (always)` for a saved grant.
 - Keep vision tools opt-in. Apply file policy before decoding or saving images. Pin browser requests to checked addresses and scope private approvals to the address. Require a new window selection for every desktop capture via the Linux portal or macOS `screencapture -i -w`.
+- Interpret recurring schedule times and weekdays in the optional trigger timezone. Keep unzoned schedules local.
 - Keep inbox claims atomic and event tools uncached. Acknowledge exit controls only after the AWL event loop unwinds.
 
 - MCP tools are named `server_name__tool_name`.

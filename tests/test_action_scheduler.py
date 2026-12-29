@@ -810,3 +810,78 @@ async def test_reload_starts_new_and_cancels_disabled_startup_actions(mock_agent
     for handle in s.startup_handles:
         assert not handle.done()
     await s.stop()
+
+
+@pytest.mark.parametrize(
+    ("zone", "days", "at", "start", "expected"),
+    [
+        ("UTC", "daily", "12:15", "2026-12-29T13:14+01:00", "2026-12-29T12:15+00:00"),
+        ("UTC", "daily", "12:15", "2026-07-01T14:15+02:00", "2026-07-02T12:15+00:00"),
+        ("Asia/Tokyo", "monday", "00:15", "2026-12-27T14:30+00:00", "2026-12-27T15:15+00:00"),
+        ("Europe/Paris", "sunday", "02:30", "2026-03-28T12:00+00:00", "2026-04-05T00:30+00:00"),
+        ("Europe/Paris", "daily", "02:30", "2026-10-24T20:00+00:00", "2026-10-25T00:30+00:00"),
+        ("Europe/Paris", "daily", "02:30", "2026-10-25T00:30+00:00", "2026-10-26T01:30+00:00"),
+    ],
+)
+def test_zoned_schedule(zone: str, days: str, at: str, start: str, expected: str) -> None:
+    from ai_assist.tasks import TaskLoader
+
+    schedule = TaskLoader.parse_schedule_trigger({"at": at, "days": days, "timezone": zone})
+    assert TaskLoader.calculate_next_run(schedule, datetime.fromisoformat(start)) == datetime.fromisoformat(expected)
+
+
+@pytest.mark.parametrize("zone", ["Not/AZone", "", None, 123])
+def test_invalid_schedule_timezone(zone: object) -> None:
+    action = ActionDefinition(
+        name="bad", prompt="test", trigger={"type": "schedule", "at": "12:15", "days": "daily", "timezone": zone}
+    )
+    with pytest.raises(ValueError, match="timezone"):
+        action.validate_definition()
+
+
+async def test_zoned_catchup_and_timer(scheduler: ActionScheduler) -> None:
+    from datetime import UTC
+
+    action = ActionDefinition(
+        name="utc", prompt="test", trigger={"type": "schedule", "at": "12:15", "days": "monday", "timezone": "UTC"}
+    )
+    scheduler.actions = [action]
+    due = datetime(2026, 12, 28, 12, 15, tzinfo=UTC)
+
+    def local(instant: datetime) -> datetime:
+        return instant.astimezone().replace(tzinfo=None)
+
+    await scheduler.run_missed_at_startup(local(due - timedelta(minutes=1)))
+    scheduler.engine.execute_action.assert_not_awaited()
+    await scheduler.run_missed_at_startup(local(due + timedelta(minutes=1)))
+    scheduler.engine.execute_action.assert_awaited_once()
+    scheduler.state_manager.get_monitor_state = MagicMock(
+        return_value=MagicMock(last_check=local(due), last_results={})
+    )
+    await scheduler.run_missed_at_startup(local(due + timedelta(minutes=2)))
+    scheduler.engine.execute_action.assert_awaited_once()
+    scheduler.running = True
+    scheduler._sleep_until = AsyncMock()
+
+    async def stop(_: ActionDefinition) -> None:
+        scheduler.running = False
+
+    scheduler._execute_timer_action = AsyncMock(side_effect=stop)
+    await asyncio.wait_for(scheduler._schedule_timer_action(action), 2)
+    assert scheduler._sleep_until.await_args.args[0].tzinfo is UTC
+
+
+async def test_zoned_catchup_uses_latest_run_on_short_day(scheduler: ActionScheduler) -> None:
+    from datetime import UTC
+
+    scheduler.actions = [
+        ActionDefinition(
+            name="Paris",
+            prompt="test",
+            trigger={"type": "schedule", "at": "12:00", "days": "daily", "timezone": "Europe/Paris"},
+        )
+    ]
+    yesterday = datetime(2026, 3, 28, 11, tzinfo=UTC).astimezone().replace(tzinfo=None)
+    scheduler.state_manager.get_monitor_state = MagicMock(return_value=MagicMock(last_check=yesterday, last_results={}))
+    await scheduler.run_missed_at_startup(datetime(2026, 3, 29, 10, 15, tzinfo=UTC))
+    scheduler.engine.execute_action.assert_awaited_once()

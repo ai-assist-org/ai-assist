@@ -64,6 +64,8 @@ class ActionTools:
                 "_readonly": False,
                 "description": (
                     "Create an event-driven action with an advanced trigger (mqtt, dbus, interval_range). "
+                    "For recurring actions in a specific time zone, use type 'schedule' with at (HH:MM), "
+                    "days (daily, weekdays or comma-separated day names) and timezone (UTC or an IANA name). "
                     "For simple daily/hourly recurring monitors, prefer internal__create_monitor. "
                     "For one-time future actions, prefer internal__schedule_action. "
                     "Trigger types: 'mqtt' (topic: 'alerts/#'), 'dbus' (interface, signal), "
@@ -113,7 +115,10 @@ class ActionTools:
                     "type": "object",
                     "properties": {
                         "name": {"type": "string", "description": "Name of the action to update"},
-                        "trigger": {"type": "object", "description": "New trigger configuration"},
+                        "trigger": {
+                            "type": "object",
+                            "description": "New trigger configuration. For schedule, timezone is optional (UTC or IANA name).",
+                        },
                         "prompt": {"type": "string", "description": "New prompt"},
                         "prompt_arguments": {"type": "object"},
                         "enabled": {"type": "boolean"},
