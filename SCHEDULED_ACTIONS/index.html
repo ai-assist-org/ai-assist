@@ -601,6 +601,28 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#recurring-schedules" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Recurring schedules
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#validation-before-saving" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Validation before saving
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#usage" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1214,6 +1236,28 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#recurring-schedules" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Recurring schedules
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#validation-before-saving" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Validation before saving
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#usage" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1333,11 +1377,48 @@
 
 
 <h1 id="scheduled-actions">Scheduled Actions<a class="headerlink" href="#scheduled-actions" title="Permanent link">&para;</a></h1>
-<p>Schedule one-shot future actions that execute automatically with notifications.</p>
+<p>Schedule recurring or one-time actions with optional notifications.</p>
+<h2 id="recurring-schedules">Recurring schedules<a class="headerlink" href="#recurring-schedules" title="Permanent link">&para;</a></h2>
+<p>In <code>~/.ai-assist/event-schedules.json</code>, add a <code>schedule</code> trigger to an action.
+For example, this runs every day at 12:15 UTC.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="p">{</span>
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="w">  </span><span class="nt">"type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"schedule"</span><span class="p">,</span>
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="w">  </span><span class="nt">"at"</span><span class="p">:</span><span class="w"> </span><span class="s2">"12:15"</span><span class="p">,</span>
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="w">  </span><span class="nt">"days"</span><span class="p">:</span><span class="w"> </span><span class="s2">"daily"</span><span class="p">,</span>
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="w">  </span><span class="nt">"timezone"</span><span class="p">:</span><span class="w"> </span><span class="s2">"UTC"</span>
+<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="p">}</span>
+</code></pre></div>
+<p>Omit <code>timezone</code> to keep using the monitor host’s local clock. Set it to
+<code>UTC</code> or an IANA time zone such as <code>Europe/Paris</code> or <code>America/New_York</code>.
+Both <code>at</code> and <code>days</code> refer to the selected zone. For example, the UTC
+schedule above runs at 13:15 in Paris in winter and 14:15 in summer.
+Use <code>weekdays</code>, <code>weekends</code> or a comma-separated list such as <code>monday,friday</code>
+to restrict the days.</p>
+<p>For explicitly zoned schedules, a time skipped when clocks advance is
+skipped for that day. A time that occurs twice runs only at its first
+occurrence. Unknown zone names fail validation. Startup and resume use the
+same zone when checking for missed runs. The field applies only to
+recurring <code>schedule</code> triggers.</p>
+<h2 id="validation-before-saving">Validation before saving<a class="headerlink" href="#validation-before-saving" title="Permanent link">&para;</a></h2>
+<p>The action tools return an error and leave the file unchanged if a request
+contains an unknown field or a field that its trigger cannot use. For
+example, put <code>timezone</code> inside the <code>schedule</code> trigger. A top-level
+<code>timezone</code>, a misspelled <code>tz</code>, or a timezone on an interval is rejected.</p>
+<p>For a one-time action, use a future <strong>local</strong> date and time such as
+<code>2099-05-07T14:00:00</code> in <code>trigger.at</code>. One-time triggers do not accept UTC
+offsets or named time zones. For reminders, use the time formats below.
+A bare clock time that has passed means tomorrow. An explicit <code>today</code>
+time in the past is rejected. Extra words such as <code>UTC</code> are not ignored.</p>
+<p>Interval durations use hours, minutes and seconds, for example <code>2h30m</code>.
+For a range, the end must be later than the start on the same day.
+The tools also check direct AWL scripts and their required inputs before
+saving. Enabled event actions require a matching <code>event_sources</code> configuration.
+The agent checks MCP server names against its current configuration.
+Runtime availability of external services can still change.</p>
 <h2 id="usage">Usage<a class="headerlink" href="#usage" title="Permanent link">&para;</a></h2>
 <p>In interactive mode, ask the agent to remind you:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>ai-assist<span class="w"> </span>/interactive
-<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>You:<span class="w"> </span>Remind<span class="w"> </span>me<span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="m">2</span><span class="w"> </span>hours<span class="w"> </span>to<span class="w"> </span>check<span class="w"> </span>the<span class="w"> </span>DCI<span class="w"> </span>job<span class="w"> </span>status<span class="w"> </span><span class="k">for</span><span class="w"> </span>job-456
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>ai-assist<span class="w"> </span>/interactive
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>You:<span class="w"> </span>Remind<span class="w"> </span>me<span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="m">2</span><span class="w"> </span>hours<span class="w"> </span>to<span class="w"> </span>check<span class="w"> </span>the<span class="w"> </span>DCI<span class="w"> </span>job<span class="w"> </span>status<span class="w"> </span><span class="k">for</span><span class="w"> </span>job-456
 </code></pre></div>
 <p>The agent schedules the action (a one-time action in <code>~/.ai-assist/event-schedules.json</code>) → <code>/monitor</code> process executes it → You get notified.</p>
 <h2 id="time-formats">Time Formats<a class="headerlink" href="#time-formats" title="Permanent link">&para;</a></h2>
@@ -1371,12 +1452,12 @@
 <h2 id="startup-actions">Startup Actions<a class="headerlink" href="#startup-actions" title="Permanent link">&para;</a></h2>
 <p>A <code>startup</code> trigger runs when the scheduler starts — typically a never-ending
 AWL event loop that consumes an inbox channel for the whole life of the service:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="p">{</span>
-<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="w">  </span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"review-loop"</span><span class="p">,</span>
-<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="w">  </span><span class="nt">"trigger"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"startup"</span><span class="p">,</span><span class="w"> </span><span class="nt">"respawn"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">},</span>
-<a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="w">  </span><span class="nt">"prompt"</span><span class="p">:</span><span class="w"> </span><span class="s2">"/workspace/workspace/tpci-ai-helpers/awl/review-events.awl"</span><span class="p">,</span>
-<a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="w">  </span><span class="nt">"prompt_arguments"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"awl_dir"</span><span class="p">:</span><span class="w"> </span><span class="s2">"/workspace/workspace/tpci-ai-helpers/awl"</span><span class="p">}</span>
-<a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a><span class="p">}</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="p">{</span>
+<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="w">  </span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"review-loop"</span><span class="p">,</span>
+<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="w">  </span><span class="nt">"trigger"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"startup"</span><span class="p">,</span><span class="w"> </span><span class="nt">"respawn"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">},</span>
+<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="w">  </span><span class="nt">"prompt"</span><span class="p">:</span><span class="w"> </span><span class="s2">"/workspace/workspace/tpci-ai-helpers/awl/review-events.awl"</span><span class="p">,</span>
+<a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="w">  </span><span class="nt">"prompt_arguments"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"awl_dir"</span><span class="p">:</span><span class="w"> </span><span class="s2">"/workspace/workspace/tpci-ai-helpers/awl"</span><span class="p">}</span>
+<a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a><span class="p">}</span>
 </code></pre></div>
 <ul>
 <li>The action fires once at scheduler start and again after a hot reload only
@@ -1393,39 +1474,39 @@ AWL event loop that consumes an inbox channel for the whole life of the service:
 </ul>
 <h2 id="managing-actions">Managing Actions<a class="headerlink" href="#managing-actions" title="Permanent link">&para;</a></h2>
 <p><strong>View scheduled actions:</strong>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>jq<span class="w"> </span><span class="s1">'.actions[] | select(.trigger.type == "once")'</span><span class="w"> </span>~/.ai-assist/event-schedules.json
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>jq<span class="w"> </span><span class="s1">'.actions[] | select(.trigger.type == "once")'</span><span class="w"> </span>~/.ai-assist/event-schedules.json
 </code></pre></div></p>
 <p>Each one-time action is named after its description plus its scheduled time, so the same reminder can be scheduled again for another day.</p>
 <p><strong>Finished actions leave the schedule file:</strong> once a one-time action has run, it is moved to <code>~/.ai-assist/event-schedules-archive.jsonl</code> (one JSON object per line, with <code>status</code>, <code>archived_at</code> and <code>archive_reason</code>: <code>completed</code>, <code>failed</code> or <code>expired</code>). An action whose time passed more than 24 hours ago without running (the <code>/monitor</code> process was down) can no longer run and is archived as <code>expired</code>.</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>jq<span class="w"> </span>-c<span class="w"> </span><span class="s1">'{name, status, archive_reason, archived_at}'</span><span class="w"> </span>~/.ai-assist/event-schedules-archive.jsonl
+<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>jq<span class="w"> </span>-c<span class="w"> </span><span class="s1">'{name, status, archive_reason, archived_at}'</span><span class="w"> </span>~/.ai-assist/event-schedules-archive.jsonl
 </code></pre></div>
 <p><strong>View notification history:</strong>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>tail<span class="w"> </span>-f<span class="w"> </span>~/.ai-assist/notifications.log
+<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>tail<span class="w"> </span>-f<span class="w"> </span>~/.ai-assist/notifications.log
 </code></pre></div></p>
 <h2 id="requirements">Requirements<a class="headerlink" href="#requirements" title="Permanent link">&para;</a></h2>
 <p><strong>The <code>/monitor</code> process must be running:</strong>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>ai-assist<span class="w"> </span>/monitor<span class="w"> </span><span class="p">&amp;</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>ai-assist<span class="w"> </span>/monitor<span class="w"> </span><span class="p">&amp;</span>
 </code></pre></div></p>
 <p>Or in tmux:
-<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>tmux<span class="w"> </span>new<span class="w"> </span>-d<span class="w"> </span>-s<span class="w"> </span>ai-assist-monitor<span class="w"> </span><span class="s1">'ai-assist /monitor'</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>tmux<span class="w"> </span>new<span class="w"> </span>-d<span class="w"> </span>-s<span class="w"> </span>ai-assist-monitor<span class="w"> </span><span class="s1">'ai-assist /monitor'</span>
 </code></pre></div></p>
 <p><strong>For desktop notifications (Linux):</strong>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>sudo<span class="w"> </span>dnf<span class="w"> </span>install<span class="w"> </span>libnotify<span class="w">  </span><span class="c1"># Fedora/RHEL</span>
-<a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>sudo<span class="w"> </span>apt<span class="w"> </span>install<span class="w"> </span>libnotify-bin<span class="w">  </span><span class="c1"># Ubuntu/Debian</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>sudo<span class="w"> </span>dnf<span class="w"> </span>install<span class="w"> </span>libnotify<span class="w">  </span><span class="c1"># Fedora/RHEL</span>
+<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a>sudo<span class="w"> </span>apt<span class="w"> </span>install<span class="w"> </span>libnotify-bin<span class="w">  </span><span class="c1"># Ubuntu/Debian</span>
 </code></pre></div></p>
 <h2 id="periodic-task-notifications">Periodic Task Notifications<a class="headerlink" href="#periodic-task-notifications" title="Permanent link">&para;</a></h2>
 <p>Add notifications to actions in <code>~/.ai-assist/event-schedules.json</code>:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="p">{</span>
-<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a><span class="w">  </span><span class="nt">"monitors"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
-<a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a><span class="w">    </span><span class="p">{</span>
-<a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a><span class="w">      </span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"critical-failures"</span><span class="p">,</span>
-<a id="__codelineno-8-5" name="__codelineno-8-5" href="#__codelineno-8-5"></a><span class="w">      </span><span class="nt">"prompt"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Check for critical DCI failures"</span><span class="p">,</span>
-<a id="__codelineno-8-6" name="__codelineno-8-6" href="#__codelineno-8-6"></a><span class="w">      </span><span class="nt">"interval"</span><span class="p">:</span><span class="w"> </span><span class="s2">"1h"</span><span class="p">,</span>
-<a id="__codelineno-8-7" name="__codelineno-8-7" href="#__codelineno-8-7"></a><span class="w">      </span><span class="nt">"notify"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span>
-<a id="__codelineno-8-8" name="__codelineno-8-8" href="#__codelineno-8-8"></a><span class="w">      </span><span class="nt">"notification_channels"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"desktop"</span><span class="p">,</span><span class="w"> </span><span class="s2">"file"</span><span class="p">]</span>
-<a id="__codelineno-8-9" name="__codelineno-8-9" href="#__codelineno-8-9"></a><span class="w">    </span><span class="p">}</span>
-<a id="__codelineno-8-10" name="__codelineno-8-10" href="#__codelineno-8-10"></a><span class="w">  </span><span class="p">]</span>
-<a id="__codelineno-8-11" name="__codelineno-8-11" href="#__codelineno-8-11"></a><span class="p">}</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="p">{</span>
+<a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a><span class="w">  </span><span class="nt">"monitors"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+<a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a><span class="w">    </span><span class="p">{</span>
+<a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a><span class="w">      </span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"critical-failures"</span><span class="p">,</span>
+<a id="__codelineno-9-5" name="__codelineno-9-5" href="#__codelineno-9-5"></a><span class="w">      </span><span class="nt">"prompt"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Check for critical DCI failures"</span><span class="p">,</span>
+<a id="__codelineno-9-6" name="__codelineno-9-6" href="#__codelineno-9-6"></a><span class="w">      </span><span class="nt">"interval"</span><span class="p">:</span><span class="w"> </span><span class="s2">"1h"</span><span class="p">,</span>
+<a id="__codelineno-9-7" name="__codelineno-9-7" href="#__codelineno-9-7"></a><span class="w">      </span><span class="nt">"notify"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span>
+<a id="__codelineno-9-8" name="__codelineno-9-8" href="#__codelineno-9-8"></a><span class="w">      </span><span class="nt">"notification_channels"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"desktop"</span><span class="p">,</span><span class="w"> </span><span class="s2">"file"</span><span class="p">]</span>
+<a id="__codelineno-9-9" name="__codelineno-9-9" href="#__codelineno-9-9"></a><span class="w">    </span><span class="p">}</span>
+<a id="__codelineno-9-10" name="__codelineno-9-10" href="#__codelineno-9-10"></a><span class="w">  </span><span class="p">]</span>
+<a id="__codelineno-9-11" name="__codelineno-9-11" href="#__codelineno-9-11"></a><span class="p">}</span>
 </code></pre></div>
 <p><strong>Fields:</strong>
 - <code>notify</code> (boolean) - Enable notifications (default: false)
@@ -1433,11 +1514,11 @@ AWL event loop that consumes an inbox channel for the whole life of the service:
 <h2 id="troubleshooting">Troubleshooting<a class="headerlink" href="#troubleshooting" title="Permanent link">&para;</a></h2>
 <p><strong>Actions not executing:</strong>
 Check <code>/monitor</code> is running:
-<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>ps<span class="w"> </span>aux<span class="w"> </span><span class="p">|</span><span class="w"> </span>grep<span class="w"> </span><span class="s2">"ai-assist /monitor"</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a>ps<span class="w"> </span>aux<span class="w"> </span><span class="p">|</span><span class="w"> </span>grep<span class="w"> </span><span class="s2">"ai-assist /monitor"</span>
 </code></pre></div></p>
 <p><strong>Desktop notifications not appearing:</strong>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a>which<span class="w"> </span>notify-send
-<a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a>notify-send<span class="w"> </span><span class="s2">"Test"</span><span class="w"> </span><span class="s2">"Test notification"</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a>which<span class="w"> </span>notify-send
+<a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a>notify-send<span class="w"> </span><span class="s2">"Test"</span><span class="w"> </span><span class="s2">"Test notification"</span>
 </code></pre></div></p>
 <p><strong>Action failed:</strong>
 Failures are sent as an error notification; see <code>~/.ai-assist/notifications.log</code>.</p>
