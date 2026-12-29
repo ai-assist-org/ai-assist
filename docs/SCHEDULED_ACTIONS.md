@@ -1,6 +1,53 @@
 # Scheduled Actions
 
-Schedule one-shot future actions that execute automatically with notifications.
+Schedule recurring or one-time actions with optional notifications.
+
+## Recurring schedules
+
+In `~/.ai-assist/event-schedules.json`, add a `schedule` trigger to an action.
+For example, this runs every day at 12:15 UTC.
+
+```json
+{
+  "type": "schedule",
+  "at": "12:15",
+  "days": "daily",
+  "timezone": "UTC"
+}
+```
+
+Omit `timezone` to keep using the monitor host’s local clock. Set it to
+`UTC` or an IANA time zone such as `Europe/Paris` or `America/New_York`.
+Both `at` and `days` refer to the selected zone. For example, the UTC
+schedule above runs at 13:15 in Paris in winter and 14:15 in summer.
+Use `weekdays`, `weekends` or a comma-separated list such as `monday,friday`
+to restrict the days.
+
+For explicitly zoned schedules, a time skipped when clocks advance is
+skipped for that day. A time that occurs twice runs only at its first
+occurrence. Unknown zone names fail validation. Startup and resume use the
+same zone when checking for missed runs. The field applies only to
+recurring `schedule` triggers.
+
+## Validation before saving
+
+The action tools return an error and leave the file unchanged if a request
+contains an unknown field or a field that its trigger cannot use. For
+example, put `timezone` inside the `schedule` trigger. A top-level
+`timezone`, a misspelled `tz`, or a timezone on an interval is rejected.
+
+For a one-time action, use a future **local** date and time such as
+`2099-05-07T14:00:00` in `trigger.at`. One-time triggers do not accept UTC
+offsets or named time zones. For reminders, use the time formats below.
+A bare clock time that has passed means tomorrow. An explicit `today`
+time in the past is rejected. Extra words such as `UTC` are not ignored.
+
+Interval durations use hours, minutes and seconds, for example `2h30m`.
+For a range, the end must be later than the start on the same day.
+The tools also check direct AWL scripts and their required inputs before
+saving. Enabled event actions require a matching `event_sources` configuration.
+The agent checks MCP server names against its current configuration.
+Runtime availability of external services can still change.
 
 ## Usage
 

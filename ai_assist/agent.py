@@ -493,7 +493,7 @@ class AiAssistAgent:
 
         # Initialize action tools (event-schedules.json)
         self.action_tools = ActionTools(
-            known_mcp_servers=set(config.mcp_servers.keys()) if config.mcp_servers else None,
+            known_mcp_servers=lambda: set(self.config.mcp_servers),
             confirm=self.filesystem_tools.confirm,
         )
 

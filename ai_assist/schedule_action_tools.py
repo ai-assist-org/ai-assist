@@ -1,9 +1,13 @@
 """Internal tool for scheduling one-shot future actions"""
 
+import logging
 import re
 from datetime import datetime, timedelta
 
 from ai_assist.action_tools import ActionTools
+from ai_assist.tool_disclosure import check_arguments
+
+logger = logging.getLogger(__name__)
 
 
 class ScheduleActionTools:
@@ -60,6 +64,7 @@ class ScheduleActionTools:
                             "description": ("Whether to save results to a report file. " "Default: false."),
                         },
                     },
+                    "additionalProperties": False,
                     "required": ["prompt", "time_spec"],
                 },
             }
@@ -68,6 +73,9 @@ class ScheduleActionTools:
     async def execute_tool(self, tool_name: str, arguments: dict) -> str:
         """Execute schedule action tool"""
         if tool_name == "internal__schedule_action":
+            errors = check_arguments(self.get_tool_definitions()[0]["input_schema"], arguments)
+            if errors:
+                return "Error: Invalid schedule arguments: " + ", ".join(errors)
             return await self.schedule_action(
                 prompt=arguments["prompt"],
                 time_spec=arguments["time_spec"],
@@ -90,6 +98,10 @@ class ScheduleActionTools:
     ) -> str:
         """Schedule a future action based on agent's decision"""
 
+        if create_report and not execute_query:
+            return "Error: create_report requires execute_query=true."
+        if not execute_query and not notify:
+            return "Error: a reminder requires notify=true."
         # Parse time specification
         scheduled_at = parse_time_spec(time_spec)
         if not scheduled_at:
@@ -117,13 +129,10 @@ class ScheduleActionTools:
                 "reminder": not execute_query,
                 "notify": notify,
                 "notification_channels": ["desktop", "file"] if notify else [],
-                "created_by": "agent",
-                "created_at": datetime.now().isoformat(),
-                "status": "pending",
             },
         )
         if not result.startswith("Created action"):
-            return f"Error: {result}"
+            return result if result.startswith("Error:") else f"Error: {result}"
 
         # Format response
         time_until = scheduled_at - datetime.now()
@@ -163,77 +172,33 @@ def parse_time_spec(spec: str) -> datetime | None:
     """
     now = datetime.now()
     spec = spec.lower().strip()
+    try:
+        relative = re.fullmatch(r"in (\d+)\s*(hours?|minutes?|days?|h|m|d)", spec)
+        if relative:
+            amount = int(relative[1])
+            unit = {"h": "hours", "m": "minutes", "d": "days"}[relative[2][0]]
+            return now + timedelta(**{unit: amount}) if amount else None
 
-    # Pattern: "in X hours/minutes/days"
-    relative_match = re.match(r"in (\d+)\s*(hour|minute|day|h|m|d)s?", spec)
-    if relative_match:
-        amount = int(relative_match.group(1))
-        unit = relative_match.group(2)
-
-        if unit in ["hour", "h"]:
-            return now + timedelta(hours=amount)
-        elif unit in ["minute", "m"]:
-            return now + timedelta(minutes=amount)
-        elif unit in ["day", "d"]:
-            return now + timedelta(days=amount)
-
-    # Pattern: "at 5pm", "5pm", "at 17:00", "17:00" (today)
-    # Also "today at 5pm"
-    time_today_match = re.match(r"(?:today\s+)?(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?", spec)
-    if time_today_match:
-        hour = int(time_today_match.group(1))
-        minute = int(time_today_match.group(2)) if time_today_match.group(2) else 0
-        meridiem = time_today_match.group(3)
-
-        # Convert 12-hour to 24-hour if am/pm specified
+        match = re.fullmatch(
+            r"(?:(today|tomorrow|next (?:monday|tuesday|wednesday|thursday|friday|saturday|sunday))\s+)?"
+            r"(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?",
+            spec,
+        )
+        if not match:
+            return None
+        day, hour_text, minute_text, meridiem = match.groups()
+        hour = int(hour_text)
         if meridiem:
-            if meridiem == "pm" and hour != 12:
-                hour += 12
-            elif meridiem == "am" and hour == 12:
-                hour = 0
-
-        target = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
-
-        # If the time has already passed today, assume they mean tomorrow
-        if target <= now:
+            if not 1 <= hour <= 12:
+                return None
+            hour = hour % 12 + (12 if meridiem == "pm" else 0)
+        target = now.replace(hour=hour, minute=int(minute_text or 0), second=0, microsecond=0)
+        if day and day.startswith("next "):
+            weekdays = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+            target += timedelta(days=(weekdays.index(day[5:]) - now.weekday()) % 7 or 7)
+        elif day == "tomorrow" or (not day and target <= now):
             target += timedelta(days=1)
-
         return target
-
-    # Pattern: "tomorrow at 9am", "tomorrow at HH:MM", "tomorrow HH:MM"
-    tomorrow_match = re.match(r"tomorrow\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?", spec)
-    if tomorrow_match:
-        hour = int(tomorrow_match.group(1))
-        minute = int(tomorrow_match.group(2)) if tomorrow_match.group(2) else 0
-        meridiem = tomorrow_match.group(3)
-
-        # Convert 12-hour to 24-hour if am/pm specified
-        if meridiem:
-            if meridiem == "pm" and hour != 12:
-                hour += 12
-            elif meridiem == "am" and hour == 12:
-                hour = 0
-
-        target = now + timedelta(days=1)
-        return target.replace(hour=hour, minute=minute, second=0, microsecond=0)
-
-    # Pattern: "next monday HH:MM"
-    weekday_match = re.match(
-        r"next\s+(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\s+(\d{1,2}):(\d{2})", spec
-    )
-    if weekday_match:
-        weekdays = {"monday": 0, "tuesday": 1, "wednesday": 2, "thursday": 3, "friday": 4, "saturday": 5, "sunday": 6}
-        target_weekday = weekdays[weekday_match.group(1)]
-        hour = int(weekday_match.group(2))
-        minute = int(weekday_match.group(3))
-
-        # Calculate days until next occurrence
-        current_weekday = now.weekday()
-        days_ahead = (target_weekday - current_weekday) % 7
-        if days_ahead == 0:
-            days_ahead = 7  # Next week, not today
-
-        target = now + timedelta(days=days_ahead)
-        return target.replace(hour=hour, minute=minute, second=0, microsecond=0)
-
-    return None
+    except ValueError, OverflowError:
+        logger.exception("Invalid time specification")
+        return None

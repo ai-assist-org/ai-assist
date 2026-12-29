@@ -1,13 +1,17 @@
 """User-defined task definitions and YAML loader"""
 
+import logging
 import re
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from datetime import time as dt_time
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import yaml
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -224,40 +228,42 @@ class TaskLoader:
         return {"time": schedule_time, "days": sorted(set(days))}
 
     @staticmethod
+    def parse_schedule_trigger(trigger: dict[str, Any]) -> dict[str, Any]:
+        schedule = TaskLoader.parse_time_schedule(f"{trigger['at']} on {trigger['days']}")
+        if "timezone" in trigger:
+            name = trigger["timezone"]
+            if not isinstance(name, str) or not name:
+                raise ValueError("Schedule timezone must be a non-empty IANA name")
+            try:
+                schedule["timezone"] = ZoneInfo(name)
+            except (ZoneInfoNotFoundError, ValueError) as exc:
+                logger.exception("Invalid schedule timezone %r", name)
+                raise ValueError(f"Unknown schedule timezone: {name!r}") from exc
+        return schedule
+
+    @staticmethod
     def calculate_next_run(schedule: dict, from_time: datetime | None = None) -> datetime:
-        """Calculate next run time for a time-based schedule
-
-        Args:
-            schedule: Dict with 'time' and 'days'
-            from_time: Calculate from this time (default: now)
-
-        Returns:
-            Next datetime when task should run
-        """
+        """Return the next local naive time, or a UTC instant for zoned triggers."""
+        zone = schedule.get("timezone")
         if from_time is None:
-            from_time = datetime.now()
-
-        schedule_time = schedule["time"]
-        allowed_days = set(schedule["days"])
-
-        # Start from the same day at the scheduled time
-        next_run = datetime.combine(from_time.date(), schedule_time)
-
-        # If time has passed today, start from tomorrow
-        if next_run <= from_time:
-            next_run += timedelta(days=1)
-
-        # Find next allowed day
-        max_attempts = 7  # Don't loop forever
-        attempts = 0
-        while next_run.weekday() not in allowed_days and attempts < max_attempts:
-            next_run += timedelta(days=1)
-            attempts += 1
-
-        if attempts >= max_attempts:
-            raise ValueError(f"Could not find next run time for schedule: {schedule}")
-
-        return next_run
+            from_time = datetime.now(UTC) if zone else datetime.now()
+        if zone:
+            from_time = from_time.astimezone(UTC)
+        first = from_time.astimezone(zone).date() if zone else from_time.date()
+        # A spring gap can skip an entire weekly occurrence. Use fold=0 for repeats.
+        for offset in range(15):
+            day = first + timedelta(days=offset)
+            if day.weekday() not in schedule["days"]:
+                continue
+            wall = datetime.combine(day, schedule["time"])
+            candidate = wall
+            if zone:
+                candidate = wall.replace(tzinfo=zone, fold=0).astimezone(UTC)
+                if candidate.astimezone(zone).replace(tzinfo=None) != wall:
+                    continue
+            if candidate > from_time:
+                return candidate
+        raise ValueError(f"Could not find next run time for schedule: {schedule}")
 
     @staticmethod
     def parse_interval_with_range(schedule_str: str) -> dict:
@@ -305,6 +311,9 @@ class TaskLoader:
             end_time = dt_time(eh, em)
         except (ValueError, AttributeError) as e:
             raise ValueError(f"Invalid end time: '{end_str}'") from e
+
+        if end_time <= start_time:
+            raise ValueError("Interval range end must be after the start")
 
         # Parse optional days
         days = None

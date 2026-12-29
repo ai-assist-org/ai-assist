@@ -463,7 +463,7 @@ Run periodic monitoring with automated checks:
 uv run ai-assist /monitor
 ```
 
-- Runs actions from `~/.ai-assist/event-event-schedules.json`
+- Runs actions from `~/.ai-assist/event-schedules.json`
 - Auto-saves findings to knowledge graph
 - Hot-reloads when schedules or actions change (FileWatchdog)
 - Sends notifications on important updates
@@ -501,6 +501,13 @@ Add `notify` and `notification_channels` to any action in `event-event-schedules
   ]
 }
 ```
+
+Recurring `schedule` triggers use local time by default. Add `"timezone": "UTC"`
+or an IANA name such as `"Europe/Paris"` inside `trigger` to interpret both
+the time and the weekdays in that zone. See [recurring schedules](docs/SCHEDULED_ACTIONS.md#recurring-schedules).
+
+Scheduling tools reject unknown fields, unsupported time zones and invalid
+times before writing. A one-time trigger needs a future local date and time.
 
 When `notify` is true, you'll receive notifications on task completion via:
 - **desktop**: System notifications (notify-send on Linux)

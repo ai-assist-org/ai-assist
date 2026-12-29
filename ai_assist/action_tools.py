@@ -2,15 +2,26 @@
 
 import json
 import logging
+import re
 from collections.abc import Awaitable, Callable
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from .action_loader import ActionLoader
 from .action_model import ActionDefinition
+from .awl_parser import ParseError
 from .config import get_config_dir
+from .tool_disclosure import check_arguments
 
 logger = logging.getLogger(__name__)
+
+
+_CONDITION_FIELDS = {
+    "notify": ("message", "level"),
+    "log": ("message", "file"),
+    "create_google_doc": ("title", "folder"),
+}
 
 
 class ActionTools:
@@ -19,7 +30,7 @@ class ActionTools:
     def __init__(
         self,
         schedules_file: Path | None = None,
-        known_mcp_servers: set[str] | None = None,
+        known_mcp_servers: set[str] | Callable[[], set[str]] | None = None,
         confirm: Callable[[str], Awaitable[bool]] | None = None,
     ) -> None:
         """
@@ -30,7 +41,7 @@ class ActionTools:
         """
         if schedules_file is None:
             schedules_file = get_config_dir() / "event-schedules.json"
-        self.schedules_file = Path(schedules_file)
+        self.schedules_file = Path(schedules_file).expanduser()
         self.schedules_file.parent.mkdir(parents=True, exist_ok=True)
         self.known_mcp_servers = known_mcp_servers
         self.confirm = confirm
@@ -58,12 +69,14 @@ class ActionTools:
         return None
 
     def get_tool_definitions(self) -> list[dict]:
-        return [
+        tools: list[dict[str, Any]] = [
             {
                 "name": "internal__create_action",
                 "_readonly": False,
                 "description": (
                     "Create an event-driven action with an advanced trigger (mqtt, dbus, interval_range). "
+                    "For recurring actions in a specific time zone, use type 'schedule' with at (HH:MM), "
+                    "days (daily, weekdays or comma-separated day names) and timezone (UTC or an IANA name). "
                     "For simple daily/hourly recurring monitors, prefer internal__create_monitor. "
                     "For one-time future actions, prefer internal__schedule_action. "
                     "Trigger types: 'mqtt' (topic: 'alerts/#'), 'dbus' (interface, signal), "
@@ -84,7 +97,6 @@ class ActionTools:
                         "prompt_arguments": {"type": "object", "description": "Arguments for MCP prompts"},
                         "enabled": {"type": "boolean", "description": "Whether action is enabled (default: true)"},
                         "notify": {"type": "boolean", "description": "Send notification on completion"},
-                        "conditions": {"type": "array", "items": {"type": "object"}},
                     },
                     "required": ["name", "trigger", "prompt"],
                 },
@@ -113,12 +125,14 @@ class ActionTools:
                     "type": "object",
                     "properties": {
                         "name": {"type": "string", "description": "Name of the action to update"},
-                        "trigger": {"type": "object", "description": "New trigger configuration"},
+                        "trigger": {
+                            "type": "object",
+                            "description": "New trigger configuration. For schedule, timezone is optional (UTC or IANA name).",
+                        },
                         "prompt": {"type": "string", "description": "New prompt"},
                         "prompt_arguments": {"type": "object"},
                         "enabled": {"type": "boolean"},
                         "notify": {"type": "boolean"},
-                        "conditions": {"type": "array", "items": {"type": "object"}},
                     },
                     "required": ["name"],
                 },
@@ -180,6 +194,47 @@ class ActionTools:
             },
         ]
 
+        for tool in tools:
+            schema = tool["input_schema"]
+            schema["additionalProperties"] = False
+            if tool["name"] in {"internal__create_action", "internal__update_action"}:
+                schema["properties"].update(
+                    {
+                        "max_turns": {"type": "integer", "minimum": 1},
+                        "reminder": {"type": "boolean"},
+                        "notification_channels": {"type": "array", "items": {"enum": ["console", "file", "desktop"]}},
+                        "conditions": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "required": ["if", "then"],
+                                "additionalProperties": False,
+                                "properties": {
+                                    "if": {
+                                        "type": "string",
+                                        "pattern": r"^\s*\w+\s*(?:>=|<=|==|!=|>|<| contains | not_contains )\s*\S+",
+                                    },
+                                    "then": {
+                                        "oneOf": [
+                                            {
+                                                "type": "object",
+                                                "required": ["action"],
+                                                "additionalProperties": False,
+                                                "properties": {
+                                                    "action": {"const": name},
+                                                    **{key: {"type": "string"} for key in fields},
+                                                },
+                                            }
+                                            for name, fields in _CONDITION_FIELDS.items()
+                                        ]
+                                    },
+                                },
+                            },
+                        },
+                    }
+                )
+        return tools
+
     async def execute_tool(self, tool_name: str, arguments: dict[str, Any]) -> str:
         handlers = {
             "internal__create_action": self._create_action,
@@ -193,27 +248,56 @@ class ActionTools:
         handler = handlers.get(tool_name)
         if handler is None:
             return f"Unknown tool: {tool_name}"
-        return await handler(arguments)
+        schema = next(t["input_schema"] for t in self.get_tool_definitions() if t["name"] == tool_name)
+        errors = check_arguments(schema, arguments)
+        if errors:
+            return "Error: Invalid action arguments: " + ", ".join(errors)
+        try:
+            return await handler(arguments)
+        except (KeyError, ValueError, TypeError, OverflowError, OSError, re.error, ParseError) as exc:
+            logger.exception("Action request failed")
+            return f"Error: Invalid action or schedule file: {exc}"
+
+    def _validate_execution(self, action: ActionDefinition, data: dict[str, Any]) -> None:
+        if action.is_event_based and action.enabled:
+            sources = data.get("event_sources")
+            if not isinstance(sources, dict) or not isinstance(sources.get(action.trigger_type), dict):
+                raise ValueError(f"Missing event_sources.{action.trigger_type} configuration")
+        known = self.known_mcp_servers
+        if known is not None:
+            servers = set()
+            if action.trigger_type == "mcp":
+                servers.add(action.trigger["server"])
+            if not action.reminder and action.is_mcp_prompt:
+                servers.add(action.parse_mcp_prompt()[0])
+            unknown = servers - (known() if callable(known) else known)
+            if unknown:
+                raise ValueError(f"Unknown MCP server: {', '.join(sorted(unknown))}")
+        if not action.reminder and action.prompt.endswith(".awl"):
+            from .awl_executor import get_missing_variables, load_awl_workflow
+
+            workflow, path = load_awl_workflow(action.prompt)
+            missing = get_missing_variables(workflow, action.prompt_arguments, path)
+            if missing:
+                raise ValueError(f"Missing AWL inputs: {', '.join(sorted(missing))}")
 
     async def _create_action(self, args: dict[str, Any]) -> str:
-        try:
-            action = ActionDefinition.from_dict(args)
-            action.validate_definition()
-        except (KeyError, ValueError) as e:
-            return f"Invalid action: {e}"
-
+        action = ActionDefinition.from_dict(args)
+        action.validate_for_save()
+        if action.trigger_type == "once":
+            action.created_by = "agent"
+            action.created_at = datetime.now()
+            action.status = "pending"
         loader = ActionLoader(self.schedules_file)
-        actions = loader.load_actions()
-
-        if any(a.name == action.name for a in actions):
-            return f"Action '{action.name}' already exists. Use update_action to modify it."
-
+        data = loader.load_for_edit()
+        if any(a["name"] == action.name for a in data["actions"]):
+            return f"Error: Action '{action.name}' already exists. Use update_action to modify it."
         confirm_error = await self._confirm_awl_prompt(action.name, action.prompt)
         if confirm_error:
             return confirm_error
-
-        actions.append(action)
-        loader.save_actions(actions)
+        self._validate_execution(action, data)
+        data["actions"].append(action.to_dict())
+        loader.save_json(data)
         return f"Created action '{action.name}' with trigger type '{action.trigger_type}'"
 
     async def _list_actions(self, args: dict[str, Any]) -> str:
@@ -237,70 +321,45 @@ class ActionTools:
 
     async def _update_action(self, args: dict[str, Any]) -> str:
         name = args["name"]
+        if len(args) == 1:
+            return "Error: Invalid update: provide at least one field to change"
         loader = ActionLoader(self.schedules_file)
-        actions = loader.load_actions()
-
-        target = None
-        for a in actions:
-            if a.name == name:
-                target = a
-                break
-
-        if target is None:
-            return f"Action '{name}' not found."
-
-        if "prompt" in args and args["prompt"] != target.prompt:
-            confirm_error = await self._confirm_awl_prompt(name, args["prompt"])
-            if confirm_error:
-                return confirm_error
-
-        if "trigger" in args:
-            target.trigger = args["trigger"]
-        if "prompt" in args:
-            target.prompt = args["prompt"]
-        if "prompt_arguments" in args:
-            target.prompt_arguments = args["prompt_arguments"]
-        if "enabled" in args:
-            target.enabled = args["enabled"]
-        if "notify" in args:
-            target.notify = args["notify"]
-        if "conditions" in args:
-            target.conditions = args["conditions"]
-
-        try:
-            target.validate_definition()
-        except ValueError as e:
-            return f"Invalid update: {e}"
-
-        loader.save_actions(actions)
-        return f"Updated action '{name}'"
+        data = loader.load_for_edit()
+        for existing in data["actions"]:
+            if existing["name"] != name:
+                continue
+            target = ActionDefinition.from_dict({**existing, **args})
+            disabling = args == {"name": name, "enabled": False}
+            if not disabling:
+                target.validate_for_save()
+            if target.prompt != existing["prompt"]:
+                confirm_error = await self._confirm_awl_prompt(name, target.prompt)
+                if confirm_error:
+                    return confirm_error
+            if not disabling:
+                self._validate_execution(target, data)
+            existing.update(args)
+            loader.save_json(data)
+            return f"Updated action '{name}'"
+        return f"Error: Action '{name}' not found."
 
     async def _delete_action(self, args: dict[str, Any]) -> str:
         name = args["name"]
         loader = ActionLoader(self.schedules_file)
-        actions = loader.load_actions()
-
-        new_actions = [a for a in actions if a.name != name]
-        if len(new_actions) == len(actions):
-            return f"Action '{name}' not found."
-
-        loader.save_actions(new_actions)
+        data = loader.load_for_edit()
+        kept = [a for a in data["actions"] if a["name"] != name]
+        if len(kept) == len(data["actions"]):
+            return f"Error: Action '{name}' not found."
+        data["actions"] = kept
+        loader.save_json(data)
         return f"Deleted action '{name}'"
 
     async def _enable_action(self, args: dict[str, Any]) -> str:
-        name = args["name"]
-        enabled = args["enabled"]
-        loader = ActionLoader(self.schedules_file)
-        actions = loader.load_actions()
-
-        for a in actions:
-            if a.name == name:
-                a.enabled = enabled
-                loader.save_actions(actions)
-                state = "enabled" if enabled else "disabled"
-                return f"Action '{name}' {state}"
-
-        return f"Action '{name}' not found."
+        result = await self._update_action(args)
+        if result.startswith("Error:"):
+            return result
+        state = "enabled" if args["enabled"] else "disabled"
+        return f"Action '{args['name']}' {state}"
 
     async def _get_action(self, args: dict[str, Any]) -> str:
         name = args["name"]

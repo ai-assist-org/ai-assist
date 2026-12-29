@@ -47,7 +47,7 @@ class ActionLoader:
     def save_actions(self, actions: list[ActionDefinition]) -> None:
         data = self._load_json()
         data["actions"] = [a.to_dict() for a in actions]
-        self._save_json(data)
+        self.save_json(data)
 
     @property
     def archive_file(self) -> Path:
@@ -90,7 +90,7 @@ class ActionLoader:
                 added.append(default["name"])
 
         if added:
-            self._save_json(data)
+            self.save_json(data)
             for name in added:
                 logger.info("Added default action: %s", name)
 
@@ -125,7 +125,7 @@ class ActionLoader:
             data["event_sources"] = event_sources
 
         data["actions"].extend(new_actions)
-        self._save_json(data)
+        self.save_json(data)
         logger.info("Migrated %d action(s) from %s", len(new_actions), old_schedules_file)
 
     @staticmethod
@@ -158,20 +158,30 @@ class ActionLoader:
 
         return action
 
-    def _load_json(self) -> dict[str, Any]:
+    def load_for_edit(self) -> dict[str, Any]:
+        data = self._load_json(strict=True)
+        if not isinstance(data, dict) or not isinstance(data.get("actions"), list):
+            raise ValueError("Expected a schedule object with an actions list")
+        if not all(isinstance(item, dict) and isinstance(item.get("name"), str) for item in data["actions"]):
+            raise ValueError("Expected named actions in schedule file")
+        return data
+
+    def _load_json(self, *, strict: bool = False) -> dict[str, Any]:
         if not self.json_file.exists():
             return {"version": "2.0", "actions": []}
         try:
             with open(self.json_file) as f:
                 data = json.load(f)
-            if "actions" not in data:
+            if isinstance(data, dict) and "actions" not in data:
                 data["actions"] = []
             return data
         except json.JSONDecodeError:
-            logger.exception("Failed to parse %s; returning empty actions", self.json_file)
+            logger.exception("Failed to parse %s", self.json_file)
+            if strict:
+                raise
             return {"version": "2.0", "actions": []}
 
-    def _save_json(self, data: dict[str, Any]) -> None:
+    def save_json(self, data: dict[str, Any]) -> None:
         self.json_file.parent.mkdir(parents=True, exist_ok=True)
         temp_file = self.json_file.with_suffix(".json.tmp")
         with open(temp_file, "w") as f:

@@ -1,5 +1,6 @@
 """Unified action model for event-driven scheduling"""
 
+import math
 import re
 from datetime import datetime
 from pathlib import Path
@@ -16,6 +17,20 @@ TRIGGER_TYPES_EVENT = {"mqtt", "dbus", "file", "mcp"}
 # whole life of the service (typically an endless AWL event loop).
 TRIGGER_TYPES_STARTUP = {"startup"}
 TRIGGER_TYPES_ALL = TRIGGER_TYPES_TIME | TRIGGER_TYPES_EVENT | TRIGGER_TYPES_STARTUP
+
+
+_FILTERS = {"payload_contains", "payload_regex"}
+_TRIGGER_FIELDS = {
+    "schedule": {"at", "days", "timezone"},
+    "once": {"at"},
+    "interval": {"every"},
+    "interval_range": {"every", "between", "and", "days"},
+    "mqtt": {"topic"} | _FILTERS,
+    "dbus": {"bus", "interface", "signal", "path"} | _FILTERS,
+    "file": {"path"} | _FILTERS,
+    "mcp": {"server", "event", "arguments"} | _FILTERS,
+    "startup": {"respawn", "respawn_delay"},
+}
 
 
 class ActionDefinition(BaseModel):
@@ -66,6 +81,58 @@ class ActionDefinition(BaseModel):
 
         return parse_mcp_prompt(self.prompt)
 
+    def validate_for_save(self) -> None:
+        if not self.name.strip() or not self.prompt.strip():
+            raise ValueError("Action name and prompt cannot be blank")
+        self._validate_trigger_fields()
+        self.validate_definition()
+        if self.trigger_type == "once":
+            at = self.trigger["at"]
+            if not re.fullmatch(r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?", at):
+                raise ValueError("Once trigger requires a local date and time YYYY-MM-DDTHH:MM[:SS] without an offset")
+            due = datetime.fromisoformat(at)
+            if due <= datetime.now() or self.status in {"completed", "failed"}:
+                raise ValueError("Once trigger must be pending and scheduled in the future")
+            if datetime.fromtimestamp(due.timestamp()) != due:
+                raise ValueError("Once trigger time does not exist in the local timezone")
+        if self.trigger_type in {"interval", "interval_range"}:
+            seconds = TaskLoader.parse_interval(self.trigger["every"])
+            if seconds >= (datetime.max - datetime.now()).total_seconds():
+                raise ValueError("Interval exceeds the supported date range")
+        if self.prompt_arguments and (self.reminder or not (self.is_mcp_prompt or self.prompt.endswith(".awl"))):
+            raise ValueError("prompt_arguments require an MCP prompt or AWL script")
+        if self.notify and not self.notification_channels:
+            raise ValueError("notify requires a notification channel")
+        if self.reminder and not self.notify:
+            raise ValueError("A reminder requires notify=true")
+
+    def _validate_trigger_fields(self) -> None:
+        kind = self.trigger_type
+        if not isinstance(kind, str) or kind not in _TRIGGER_FIELDS:
+            raise ValueError("Missing or unknown trigger type")
+        extra = self.trigger.keys() - _TRIGGER_FIELDS[kind] - {"type"}
+        if extra:
+            raise ValueError(f"Unsupported {kind} trigger fields: {', '.join(sorted(extra))}")
+        for key, value in self.trigger.items():
+            if key not in {"respawn", "respawn_delay", "arguments"} and (
+                not isinstance(value, str) or not value.strip()
+            ):
+                raise ValueError(f"Trigger field '{key}' must be a non-empty string")
+        if "payload_regex" in self.trigger:
+            re.compile(self.trigger["payload_regex"])
+        if "bus" in self.trigger and self.trigger["bus"] not in ("session", "system"):
+            raise ValueError("D-Bus bus must be session or system")
+        if "respawn_delay" in self.trigger and not math.isfinite(self.trigger["respawn_delay"]):
+            raise ValueError("Invalid respawn_delay")
+        if "every" in self.trigger and not re.fullmatch(
+            r"(?:\d+h)?(?:\d+m)?(?:\d+s)?", self.trigger["every"].lower().strip()
+        ):
+            raise ValueError("Invalid interval. Use 30s, 5m, 1h or 2h30m")
+        if kind == "schedule" and "at" in self.trigger:
+            at = self.trigger["at"].strip().lower()
+            if at not in TaskLoader.TIME_PRESETS and not re.fullmatch(r"\d{1,2}:\d{2}", at):
+                raise ValueError("Schedule time must be HH:MM or a time preset")
+
     def validate_definition(self) -> None:  # noqa: PLR0912
         if not self.name:
             raise ValueError("Action name is required")
@@ -88,8 +155,7 @@ class ActionDefinition(BaseModel):
                 raise ValueError("Schedule trigger requires 'at' field")
             if "days" not in self.trigger:
                 raise ValueError("Schedule trigger requires 'days' field")
-            schedule_str = f"{self.trigger['at']} on {self.trigger['days']}"
-            TaskLoader.parse_time_schedule(schedule_str)
+            TaskLoader.parse_schedule_trigger(self.trigger)
 
         elif trigger_type == "interval_range":
             if "every" not in self.trigger:
