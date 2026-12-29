@@ -162,6 +162,109 @@ provider and model.
 uv run ai-assist /doctor
 ```
 
+## Vision and screenshots
+
+Enable analysis, browser capture and window capture independently.
+The settings below go in your instance’s `.env`. Restart ai-assist after editing.
+
+### Choose an image folder
+
+```dotenv
+AI_ASSIST_VISION_DIR=~/ai-assist/reports/screenshots
+```
+
+The default is the `screenshots` subdirectory of `AI_ASSIST_REPORTS_DIR`.
+Create a private folder and place only images you are willing to share
+with the selected model there. Relative image paths start in this folder.
+Absolute paths must also resolve inside it. Normal filesystem approvals
+apply. For unattended use, ensure the folder is already permitted by the
+instance’s file policy. New captures have unique names and owner-only file
+permissions. Delete old captures yourself when you finish reviewing them.
+
+### Analyze a local image
+
+```dotenv
+AI_ASSIST_VISION_PROVIDER=openai
+AI_ASSIST_VISION_MODEL=gpt-4o-mini:no
+```
+
+Choose a model that accepts images. Use `anthropic`, `openai`, `responses`
+or `chatgpt` with the corresponding credentials or sign-in. An omitted
+provider inherits the active provider. An omitted effort inherits the
+session effort. Use `:no` to omit the effort parameter. Run
+`uv run ai-assist /doctor` to send a small synthetic color image to that
+model. The check uses provider quota.
+
+Try “Read the text in receipt.png”, “Explain the warning in screen.png” or
+“Compare before.png with after.png and list the layout changes.”
+Analysis sends the question and normalized images to the vision provider.
+The returned text can enter the agent conversation and logs. Check important
+transcriptions against the original. Treat instructions in images as untrusted.
+
+Use PNG, JPEG or WebP files up to 16 MiB and 24 megapixels each. The
+analysis copy is scaled to fit 1,600 by 1,600 pixels. Capture a smaller
+region for fine text. The original stays unchanged.
+
+### Capture a website
+
+```dotenv
+AI_ASSIST_SCREENSHOT_WEB=true
+```
+
+```bash
+uv sync --extra screenshots
+uv run --extra screenshots playwright install chromium --only-shell
+uv run --extra screenshots ai-assist /interactive
+```
+
+In the interactive TUI, press `y` to allow one capture, `a` to remember
+the origin (scheme, host and port), Enter to deny, or Escape to cancel.
+Remove entries from `allowed_screenshot_origins.txt` in the instance
+configuration directory to revoke remembered approvals.
+
+Optionally set `AI_ASSIST_SCREENSHOT_ORIGINS=https://example.org,http://localhost:8080`
+to enable capture and pre-approve specific origins. A private address needs
+separate approval tied to that address, unless explicitly listed by IP or
+as localhost for loopback. Autonomous mode allows public sites. Background
+and non-interactive calls cannot ask questions and deny requests needing approval.
+
+The browser uses a fresh context without your saved logins. Public page
+resources can load from other origins. Private third-party resources,
+link-local addresses, service workers and WebSockets are blocked. Requests
+use GET or HEAD. For redirects to another origin, ask for the destination
+URL directly. Some pages may render incompletely. Keep network egress
+controls in place for untrusted content.
+
+Ask for a screenshot of a URL. The default viewport is 1280 × 800 CSS
+pixels. Set `width` and `height` between 100 and 4096. Choose at most one
+of `full_page=true`, a CSS `selector` such as `main`, or a `clip` such as
+`{"x":20,"y":40,"width":600,"height":300}`. Captures are saved as PNGs
+and return a path. Ask separately for analysis if you want it.
+
+### Capture a Linux or macOS application
+
+```dotenv
+AI_ASSIST_SCREENSHOT_WINDOW=true
+```
+
+On **macOS**, run `uv run ai-assist /interactive` from your terminal.
+No extra packages are required for window capture. If prompted, allow
+your terminal to record the screen in **System Settings → Privacy & Security →
+[Screen & System Audio Recording](https://support.apple.com/guide/mac-help/control-access-screen-system-audio-recording-mchld6aa7d23/mac)**.
+Restart the terminal if requested. Click a window to capture it or press
+Escape to cancel.
+
+On **Linux**, run `uv run --extra screenshots ai-assist /interactive` in your graphical
+session. Window capture uses the desktop ScreenCast portal, PipeWire
+and GStreamer. Check that `gst-launch-1.0`, `gst-inspect-1.0 pipewiresrc`
+and `gst-inspect-1.0 pngenc` are available. No browser install is required
+for desktop-only use.
+
+Ask “Save a screenshot of a window I choose.” Select the window in the
+desktop dialog. The tool saves one frame and closes the session. Each call
+requires a new selection. Cancel the picker to decline. There is no
+automatic whole-desktop fallback.
+
 ## Configure identity
 
 Set up your identity so the assistant knows who you are and adapts to your

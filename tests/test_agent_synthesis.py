@@ -476,3 +476,36 @@ class TestDedupKeyReuse:
         thr = AiAssistAgent.DEDUP_SIM_THRESHOLD
         assert min(dup_scores) >= thr, f"a duplicate scored below threshold: {dup_scores}"
         assert max(distinct_scores) < thr, f"a distinct pair scored at/above threshold: {distinct_scores}"
+
+
+@pytest.mark.asyncio
+async def test_exit_preserves_temporal_windows(agent: AiAssistAgent, kg: KnowledgeGraph) -> None:
+    from ai_assist.tui_interactive import _save_exit_learnings
+
+    memory = ConversationMemory()
+    memory.add_exchange("already processed", "old")
+    restored = list(memory.exchanges)
+    memory.add_exchange("Use B only in January 2099", "OK")
+    start = datetime(2099, 1, 1)
+    end = datetime(2099, 2, 1)
+    kg.insert_knowledge("decision_rationale", "choice", "A", valid_to=start)
+    fact = {
+        "category": "decision_rationale",
+        "key": "choice",
+        "content": "B",
+        "valid_from": start.isoformat(),
+        "valid_to": end.isoformat(),
+    }
+    facts = [dict(fact, valid_to="invalid"), dict(fact, valid_to=start.isoformat()), fact]
+    client = MagicMock()
+    client.messages.stream.return_value = _mock_stream_message(
+        MagicMock(content=[MagicMock(text=json.dumps({"facts": facts}))])
+    )
+    with patch("ai_assist.tui_interactive.client_for", return_value=client):
+        await _save_exit_learnings(agent, memory, restored, MagicMock())
+    rows = kg.search_knowledge(include_future=True)
+    assert {(r["content"], r["valid_to"]) for r in rows} == {("A", start.isoformat()), ("B", end.isoformat())}
+    assert kg.search_knowledge()[0]["content"] == "A"
+    prompt = client.messages.stream.call_args.kwargs["messages"][0]["content"]
+    assert "already processed" not in prompt
+    assert "valid_from" in prompt and "valid_to" in prompt

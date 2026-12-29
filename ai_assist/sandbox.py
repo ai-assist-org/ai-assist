@@ -172,6 +172,9 @@ def _build_compose(
     }
     for suffix in (
         "PROVIDER",
+        "VISION_PROVIDER",
+        "VISION_MODEL",
+        "VISION_DIR",
         "SYNTHESIS_PROVIDER",
         "COMPACTION_PROVIDER",
         "SYNTHESIS_MODEL",
@@ -650,6 +653,9 @@ def sandbox_run(name: str, mode_args: list[str]) -> None:
         "AI_ASSIST_PROVIDER_MEDIUM",
         "AI_ASSIST_PROVIDER_HIGH",
         "AI_ASSIST_COMPACTION_PROVIDER",
+        "AI_ASSIST_VISION_PROVIDER",
+        "AI_ASSIST_VISION_MODEL",
+        "AI_ASSIST_VISION_DIR",
         "AI_ASSIST_SYNTHESIS_PROVIDER",
     ):
         compose_env.pop(key, None)

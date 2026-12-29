@@ -1103,7 +1103,7 @@ ai-assist ships a workflow that reads its own logs and configuration and propose
 uv run ai-assist /run workflows/self-improvement/self-improvement.awl days=14
 ```
 
-It changes nothing: the report in `~/ai-assist/reports/self-improvement-report-<date>.md` ranks the findings and ends with the proposals (short diffs, allowlist and scheduled-actions copies, ai-assist issue drafts), each checked by a deterministic gate before you review it. It also reports shell commands an internal tool could run, output piped into `head`/`cut`/`tail` and pipelines that may hide a failure, inline scripts a tool could replace, and the security questions you had to answer (including commands ai-assist could approve automatically). Record what a finding really was (real, fixed, won't fix, false positive) with the `self-improvement-review` skill, or by telling the agent: dismissed findings stay quiet, fixed ones that come back are reported as regressions. See [docs/SELF_IMPROVEMENT.md](docs/SELF_IMPROVEMENT.md).
+It changes nothing: the report in `~/ai-assist/reports/self-improvement-report-<date>.md` ranks the findings and ends with the proposals (short diffs, allowlist and scheduled-actions copies, ai-assist issue drafts), each checked by a deterministic gate before you review it. It also reports shell commands an internal tool could run, output piped into `head`/`cut`/`tail` and pipelines that may hide a failure, inline scripts a tool could replace, and the security questions you had to answer (including website screenshot approvals by origin). Record what a finding really was (real, fixed, won't fix, false positive) with the `self-improvement-review` skill, or by telling the agent: dismissed findings stay quiet, fixed ones that come back are reported as regressions. See [docs/SELF_IMPROVEMENT.md](docs/SELF_IMPROVEMENT.md).
 
 ### Knowledge Graph
 
@@ -1127,7 +1127,7 @@ The knowledge graph automatically stores:
 
 **KG Synthesis**: A built-in scheduled task (`kg-synthesis`) runs at 22:00 on weekdays to snapshot new or changed reports and discover connections between knowledge-graph entities. Extracting structured knowledge (preferences, lessons, context, rationale) from conversations is handled separately, at compaction/`/clear`/exit (see below). The schedule is configurable in `event-schedules.json`.
 
-**Compaction-time learning**: In interactive sessions, when the conversation is compacted, when you run `/clear`, or when you exit the session, durable facts you've stated — such as where a piece of code lives — are extracted into the knowledge graph in the background, so the assistant doesn't "forget" them as the context grows and short sessions still contribute knowledge. Re-stating a fact supersedes the previous entry as a new version — including its temporal history — instead of piling up duplicates.
+**Compaction-time learning**: In interactive sessions, when the conversation is compacted, when you run `/clear`, or when you exit the session, durable facts you've stated — such as where a piece of code lives — are extracted into the knowledge graph in the background, so the assistant doesn't "forget" them as the context grows and short sessions still contribute knowledge. Re-stating a fact supersedes the previous entry as a new version — including its temporal history — instead of piling up duplicates. On exit, ai-assist sends only new exchanges for extraction and waits up to five seconds for the model. It saves returned facts before closing the graph. Explicit validity dates let a future change coexist with the current fact. If the model times out, your saved conversation remains available.
 
 **Learning Reinforcement**: Synthesized knowledge from the KG is automatically injected into the system prompt:
 - **User preferences** are always present so the assistant remembers your communication style and choices
@@ -1139,6 +1139,42 @@ The knowledge graph automatically stores:
 **Suppressing KG Context**: Prefix any query with `@no-kg` to suppress all KG injection (preferences, learnings, auto-context) for that single query. The model will answer without any prior KG knowledge. KG saving and synthesis remain active.
 
 ## Available Tools
+
+### Vision and screenshots
+
+A text-only agent can ask a separate model to inspect images. Each feature
+is off by default. Set only the options you need in the instance’s `.env`.
+
+```dotenv
+AI_ASSIST_VISION_PROVIDER=openai
+AI_ASSIST_VISION_MODEL=gpt-4o-mini:no
+AI_ASSIST_VISION_DIR=~/ai-assist/reports/screenshots
+AI_ASSIST_SCREENSHOT_WEB=true
+AI_ASSIST_SCREENSHOT_WINDOW=true
+```
+
+| Tool | What it does |
+|---|---|
+| `internal__analyze_image` | Answer a question about one image |
+| `internal__extract_image_text` | Transcribe visible text using the vision model |
+| `internal__compare_images` | Describe changes between two images |
+| `internal__screenshot_web` | Save a viewport, full page, CSS element or rectangular region |
+| `internal__screenshot_window` | Ask you to select a Linux or macOS window for one screenshot |
+
+For macOS window capture, use the built-in picker with no extra dependencies.
+For Linux window or web capture, install `uv sync --extra screenshots`. For web pages, also run
+`uv run --extra screenshots playwright install chromium --only-shell`.
+Start with `uv run --extra screenshots ai-assist /interactive`. For example,
+ask “Capture the heading on https://example.org using the CSS selector h1
+and save the PNG for review.”
+
+For a new website, approve once with `y`, remember the origin with `a`, or
+deny with Enter. Optionally pre-approve sites with `AI_ASSIST_SCREENSHOT_ORIGINS`.
+
+Captures stay on disk until you remove them. Analysis sends image data to
+the configured vision provider and returns text to the agent. Use a dedicated
+directory and review [setup, permissions and limits](docs/getting-started.md#vision-and-screenshots)
+before enabling these tools.
 
 ### Built-in Tools
 

@@ -48,6 +48,12 @@ def isolate_llm_env(monkeypatch):
     from changing which model/endpoint tests resolve to.
     """
     for var in (
+        "AI_ASSIST_VISION_MODEL",
+        "AI_ASSIST_VISION_PROVIDER",
+        "AI_ASSIST_VISION_DIR",
+        "AI_ASSIST_SCREENSHOT_WEB",
+        "AI_ASSIST_SCREENSHOT_ORIGINS",
+        "AI_ASSIST_SCREENSHOT_WINDOW",
         "AI_ASSIST_PROVIDER",
         "AI_ASSIST_PROVIDER_LOW",
         "AI_ASSIST_PROVIDER_MEDIUM",

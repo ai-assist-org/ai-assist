@@ -116,6 +116,13 @@ that are not in the spec:
   file lock serializes refreshes. Atomic replacement keeps readers from
   seeing a partial session. Logout revokes the refresh token and retains
   the registration for the same account.
+- **Vision** uses the same role resolver and provider clients. A separate
+  image request returns text through the built-in tool route. Vision usage
+  is recorded separately from session context. Capture writes a local PNG
+  without invoking an image model. The Linux backend requests one window
+  through the desktop portal and reads one PipeWire frame through GStreamer.
+  On macOS, the window-only system picker writes to a private temporary directory.
+  Both backends use the same image validation and destination policy.
 - **Model tiers**: `model=low|medium|high|default` resolves via
   `resolve_tier` (`awl_runtime.py`) using `AI_ASSIST_MODEL_LOW`/`_MEDIUM`/`_HIGH`,
   falling back to the session model. `default` and `high` fall back to each

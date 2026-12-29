@@ -1251,3 +1251,47 @@ async def test_background_questions_are_auto_denied(mock_agent, mock_state_manag
             assert await path_callback("Access path: /etc") is False
     finally:
         _in_background_task.reset(token)
+
+
+@pytest.mark.asyncio
+async def test_exit_learning_skips_restored_and_saves_new() -> None:
+    from ai_assist.context import ConversationMemory
+    from ai_assist.tui_interactive import _save_exit_learnings
+
+    memory = ConversationMemory()
+    memory.add_exchange("old", "reply")
+    restored = list(memory.exchanges)
+    agent = MagicMock()
+    with patch.object(memory, "summarize_and_extract", return_value=(None, [{"key": "fact"}])) as extract:
+        await _save_exit_learnings(agent, memory, restored, MagicMock())
+        extract.assert_not_called()
+        memory.add_exchange("new", "reply")
+        await _save_exit_learnings(agent, memory, restored, MagicMock())
+        agent._save_insights.assert_called_once_with([{"key": "fact"}], "exit_extraction")
+
+
+@pytest.mark.asyncio
+async def test_exit_learning_slow_provider() -> None:
+    import threading
+
+    from ai_assist.context import ConversationMemory
+    from ai_assist.tui_interactive import _save_exit_learnings
+
+    memory = ConversationMemory()
+    memory.add_exchange("new", "reply")
+    agent = MagicMock()
+    release = threading.Event()
+    daemon = []
+
+    def slow(*args: object, **kwargs: object) -> tuple[None, list[dict]]:
+        daemon.append(threading.current_thread().daemon)
+        release.wait(3)
+        return None, [{"key": "late"}]
+
+    try:
+        with patch.object(memory, "summarize_and_extract", slow):
+            await asyncio.wait_for(_save_exit_learnings(agent, memory, [], MagicMock(), timeout=0.05), 1)
+        assert daemon == [True]
+        agent._save_insights.assert_not_called()
+    finally:
+        release.set()

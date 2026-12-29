@@ -33,8 +33,18 @@ def translate(plan: bool, **request: Any) -> dict[str, Any]:
                 {"type": "function_call_output", "call_id": message["tool_call_id"], "output": message["content"]}
             )
             continue
-        if message["content"]:
-            items.append({"role": role, "content": message["content"]})
+        content = message["content"]
+        if isinstance(content, list):
+            content = [
+                (
+                    {"type": "input_text", "text": p["text"]}
+                    if p["type"] == "text"
+                    else {"type": "input_image", "image_url": p["image_url"]["url"], "detail": "auto"}
+                )
+                for p in content
+            ]
+        if content:
+            items.append({"role": role, "content": content})
         for call in message.get("tool_calls", []):
             for encrypted in call.get("extra_content", {}).get("responses_reasoning", []):
                 items.append(
