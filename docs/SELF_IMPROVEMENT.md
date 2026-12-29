@@ -48,6 +48,10 @@ action whose prompt is the bare `.awl` path.
   positive (e.g. a `sed` program read as a path), safe to approve
   automatically for everyone (a change to ai-assist's defaults), a candidate
   for your own allowlists, or legitimate.
+  Screenshot questions are grouped by website origin, with private addresses
+  kept separate. Approvals include “always” answers, which also have their own
+  count. Automatic decisions are excluded. The report can suggest choosing
+  “always” next time for a repeatedly approved public site. It never grants access.
 - **Inline scripts**: the python, awk, node... code agents wrote in commands,
   grouped by what it was for (JSON, YAML, regular expressions, tables,
   dates...), read from the audit log. Each purpose is classified as a habit (a

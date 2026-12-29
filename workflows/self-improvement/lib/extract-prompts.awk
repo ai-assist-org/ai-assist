@@ -53,7 +53,11 @@ function command_form(q,   c, n, w, i, form, subs) {
 {
   ptool = $6; kind = $7; decision = $8; q = $9
   stool = "-"
-  if (kind == "path") {
+  if (kind == "vision" && decision == "refused") next
+  if (kind == "screenshot") {
+    if (decision != "approved" && decision != "approved (always)" && decision != "denied") next
+    form = redact(q)
+  } else if (kind == "path") {
     form = "path"
     if (match(q, /\036Reason: /)) {
       reason = substr(q, RSTART + RLENGTH)

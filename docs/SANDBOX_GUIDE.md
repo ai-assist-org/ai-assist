@@ -263,6 +263,7 @@ Fill in the sections that match your setup:
 | `ANTHROPIC_API_KEY`, `ANTHROPIC_VERTEX_PROJECT_ID`, `ANTHROPIC_VERTEX_REGION` | `ai-assist` only | Model authentication |
 | `AI_ASSIST_PROVIDER`, `OPENAI_BASE_URL`, `OPENAI_API_KEY` | `ai-assist` only | Choose `openai` for Chat Completions or `responses` for the Responses API. Set `AI_ASSIST_MODEL` to the upstream model ID. |
 | `ANTHROPIC_BASE_URL`, `AI_ASSIST_API_KEY`, `AI_ASSIST_MODEL` | `ai-assist` only | Anthropic-compatible endpoint |
+| `AI_ASSIST_VISION_MODEL`, `AI_ASSIST_VISION_PROVIDER`, `AI_ASSIST_VISION_DIR` | `ai-assist` only | Optional [image analysis](getting-started.md#vision-and-screenshots). Use a container path such as `/workspace/reports/screenshots`. Browser and desktop capture require a separate host setup. |
 | `DCI_CLIENT_ID`, `DCI_API_SECRET`, `DCI_CS_URL` | `dci-mcp-server` only | DCI API |
 | `JIRA_EMAIL`, `JIRA_API_TOKEN`, `JIRA_URL` | `dci-mcp-server` only | Jira reads through the DCI sidecar |
 | `JIRA_WRITE_ENABLED` | `dci-mcp-server` only | Leave `false` unless Jira writes are intended |

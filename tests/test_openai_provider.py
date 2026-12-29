@@ -159,3 +159,25 @@ def test_call_history_round_trip() -> None:
     assert json.loads(translated["function"]["arguments"]) == call["input"]
     assert "hidden" not in json.dumps(params)
     assert json.dumps(messages) == before
+
+
+def test_provider_formats() -> None:
+    from typing import Any
+
+    from ai_assist.providers import chat, responses
+
+    block = {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "YWJj"}}
+    req: dict[str, Any] = {
+        "model": "test",
+        "max_tokens": 44,
+        "messages": [{"role": "user", "content": [{"type": "text", "text": "compare"}, block, block]}],
+    }
+    parts = chat.translate(**req)["messages"][0]["content"]
+    assert [p["type"] for p in parts] == ["text", "image_url", "image_url"]
+    url = parts[1]["image_url"]["url"]
+    assert url.startswith("data:image/png;base64,")
+    for plan in (True, False):
+        items = responses.translate(plan, **req)["input"][0]["content"]
+        assert items[0] == {"type": "input_text", "text": "compare"}
+        assert items[1] == {"type": "input_image", "image_url": url, "detail": "auto"}
+    assert block["type"] == "image"

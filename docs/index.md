@@ -33,6 +33,13 @@ Messages, OpenAI Chat Completions, or the Responses API.
     Choose a default provider and model, then
     [assign different models to specific tasks](getting-started.md#choose-models-by-task).
 
+-   📷 **Vision and screenshots**
+
+    ---
+
+    [Analyze images, extract text and compare screenshots](getting-started.md#vision-and-screenshots).
+    Capture a web page or choose a desktop window on Linux or macOS.
+
 -   🔌 **MCP Integration**
 
     ---

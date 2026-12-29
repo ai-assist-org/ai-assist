@@ -26,6 +26,7 @@ CORE_TOOLS = frozenset(
         "internal__think",
         "internal__web_search",
         "internal__web_fetch",
+        "internal__screenshot_web",
         "internal__read_report",
         "internal__write_report",
         "internal__append_to_report",

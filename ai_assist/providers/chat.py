@@ -23,6 +23,19 @@ def translate(**request: Any) -> dict[str, Any]:
         if isinstance(blocks, str):
             messages.append({"role": role, "content": blocks})
             continue
+        if any(b["type"] == "image" for b in blocks):
+            parts: list[dict[str, Any]] = []
+            for block in blocks:
+                if block["type"] == "text":
+                    parts.append({"type": "text", "text": block["text"]})
+                elif block["type"] == "image":
+                    source = block["source"]
+                    url = f"data:{source['media_type']};base64,{source['data']}"
+                    parts.append({"type": "image_url", "image_url": {"url": url}})
+                else:
+                    raise ValueError("Unsupported multimodal content")
+            messages.append({"role": role, "content": parts})
+            continue
         texts, calls = [], []
         for block in blocks:
             match block["type"]:

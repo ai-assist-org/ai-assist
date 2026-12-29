@@ -125,6 +125,8 @@ class ConversationMemory:
         """
         history_lines = []
         for ex in old_exchanges:
+            if ex.get("timestamp"):
+                history_lines.append(f"Exchange time: {ex['timestamp']}")
             history_lines.append(f"User: {ex['user']}")
             history_lines.append(f"Assistant: {ex['assistant']}")
         history_text = "\n".join(history_lines)
@@ -146,6 +148,9 @@ class ConversationMemory:
             "category must be one of: project_context, user_preference, lesson_learned, "
             "decision_rationale. Use project_context for where things are located. Pending "
             "items and to-dos belong in the summary, not in the facts. "
+            "For explicitly dated facts include optional valid_from and valid_to as ISO 8601 datetimes. "
+            "Use the exchange time for relative dates. valid_to is exclusive. Omit unknown bounds. "
+            "Use the same key for successive versions of a fact, in chronological order. "
             'If there are no durable facts, output {"facts": []}.\n\n'
             f"Conversation history:\n{history_text}"
         )

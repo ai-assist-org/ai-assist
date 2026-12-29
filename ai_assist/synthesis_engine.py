@@ -98,6 +98,13 @@ If no meaningful connections are found, return {{"connections": []}}
 """
 
 
+def _local_bound(value: str | None) -> datetime | None:
+    if value is None:
+        return None
+    bound = datetime.fromisoformat(value)
+    return bound.astimezone().replace(tzinfo=None) if bound.tzinfo else bound
+
+
 class SynthesisEngine:
     """Reflect on conversations and discover connections between KG entities."""
 
@@ -174,6 +181,10 @@ class SynthesisEngine:
         saved_count = 0
         for insight in insights:
             try:
+                start = _local_bound(insight.get("valid_from"))
+                end = _local_bound(insight.get("valid_to"))
+                if end is not None and end <= (start or datetime.now()):
+                    continue
                 key = insight["key"]
                 if insight["category"] == "project_context":
                     key = self._resolve_dedup_key("project_context", key, insight["content"])
@@ -187,12 +198,14 @@ class SynthesisEngine:
                         "synthesized_at": datetime.now().isoformat(),
                     },
                     confidence=insight.get("confidence", 1.0),
+                    valid_from=start,
+                    valid_to=end,
                 )
                 saved_count += 1
                 if verbose:
                     console_print(f"💡 Learned: {insight['category']}:{key}")
             except Exception:
-                logger.warning("Failed to save insight %s", insight.get("key"), exc_info=True)
+                logger.exception("Failed to save insight %s", insight.get("key"))
 
         return saved_count
 

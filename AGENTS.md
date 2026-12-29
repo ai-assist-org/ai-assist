@@ -28,6 +28,7 @@ pointers, not prose.
 | Change | Start in |
 |---|---|
 | Model APIs and ChatGPT sign-in | `ai_assist/providers/`, `ai_assist/config.py` |
+| Image analysis and screenshot capture | `ai_assist/vision_tools.py`, `ai_assist/screenshots.py`, `ai_assist/macos_window.py` |
 | Query loop, tool dispatch, caching | `ai_assist/agent.py` |
 | Tool result redirection / pagination | `ai_assist/tool_result_router.py` |
 | System prompt and per-query context | `ai_assist/system_prompt_builder.py` |
@@ -74,6 +75,8 @@ The full tree is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#code-map).
   current query's question. A retried stream does not spend turn budget.
 
 ### Tools
+- Record interactive screenshot decisions by origin, using `approved (always)` for a saved grant.
+- Keep vision tools opt-in. Apply file policy before decoding or saving images. Pin browser requests to checked addresses and scope private approvals to the address. Require a new window selection for every desktop capture via the Linux portal or macOS `screencapture -i -w`.
 - Keep inbox claims atomic and event tools uncached. Acknowledge exit controls only after the AWL event loop unwinds.
 
 - MCP tools are named `server_name__tool_name`.

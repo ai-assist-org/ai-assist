@@ -8,7 +8,7 @@ import logging
 import os
 import sys
 from datetime import datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from .commands import get_command_suggestion, is_valid_cli_command, is_valid_interactive_command
 from .config import EFFORT_SETTINGS, PROVIDERS, EffortSetting, _split_model_effort, get_config, get_config_dir
@@ -546,7 +546,10 @@ def _doctor_model_checks(agent: AiAssistAgent) -> list[tuple[str, str, str | Non
     merged: dict[tuple[str, str, str | None], list[str]] = {}
     for label, model, effort in checks:
         merged.setdefault((provider_for(config, label), model, effort), []).append(label)
-    return [(", ".join(labels), model, effort) for (_, model, effort), labels in merged.items()]
+    checks = [(", ".join(labels), model, effort) for (_, model, effort), labels in merged.items()]
+    if getattr(config, "vision_model", None):
+        checks.append(("vision", agent._model_for("vision"), agent._effort_for("vision")))
+    return checks
 
 
 async def run_doctor(agent: AiAssistAgent) -> int:
@@ -571,12 +574,31 @@ async def run_doctor(agent: AiAssistAgent) -> int:
         # Only show an effort when one is actually sent ('no'/unset send nothing).
         suffix = f" (effort={effort})" if output_config else ""
         try:
-            client_for(agent, role).messages.create(
+            content: Any = "ping"
+            max_tokens = 16
+            if role == "vision":
+                from PIL import Image
+
+                from .vision_tools import VISION_MAX_TOKENS, image_block
+
+                max_tokens = VISION_MAX_TOKENS
+
+                content = [
+                    {"type": "text", "text": "Name the color in one English word."},
+                    image_block(Image.new("RGB", (64, 64), "red")),
+                ]
+            response = client_for(agent, role).messages.create(
                 model=model,
-                max_tokens=16,
-                messages=[{"role": "user", "content": "ping"}],
+                max_tokens=max_tokens,
+                messages=[{"role": "user", "content": content}],
                 **output_config,
             )
+            if role == "vision" and not any(
+                block.type == "text" and block.text.strip().lower().strip(".") == "red" for block in response.content
+            ):
+                if getattr(response, "stop_reason", None) == "max_tokens":
+                    raise ValueError(f"Vision probe reached the {max_tokens}-token limit before answering")
+                raise ValueError("Vision probe did not identify the red test image")
             print(f"  ✅ {labels:20s} {model}{suffix} [{provider}]")
         except Exception as e:  # noqa: BLE001 - report every failure, don't abort the sweep
             failures += 1

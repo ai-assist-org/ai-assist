@@ -1169,9 +1169,9 @@ Do NOT compact if you still need the old tool results for your current task.
         if not self.agent:
             return json.dumps({"error": "Agent reference not available"})
 
-        # Get last turn's token usage
-        if self.agent._turn_token_usage:
-            last_usage = self.agent._turn_token_usage[-1]
+        turns = [u for u in self.agent._turn_token_usage if u.get("turn") != -2]
+        if turns:
+            last_usage = turns[-1]
             input_tokens = prompt_tokens(last_usage)
         else:
             input_tokens = 0
@@ -1195,12 +1195,12 @@ Do NOT compact if you still need the old tool results for your current task.
             "input_tokens": input_tokens,
             "context_window": context_window,
             "utilization": f"{utilization:.1f}%",
-            "turns_in_conversation": len(self.agent._turn_token_usage),
+            "turns_in_conversation": len(turns),
             "tool_results_cached": tool_results_count,
         }
 
-        if self.agent._turn_token_usage:
-            last = self.agent._turn_token_usage[-1]
+        if turns:
+            last = turns[-1]
             if last.get("thinking_tokens"):
                 result["thinking_tokens"] = last["thinking_tokens"]
             if last.get("service_tier"):

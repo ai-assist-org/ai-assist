@@ -86,6 +86,7 @@ from .tool_result_router import (
     _resolve_dotpath,  # noqa: F401  (re-exported for tests)
 )
 from .transform_tools import TransformTools
+from .vision_tools import VisionTools
 from .web_tools import WebTools
 
 if TYPE_CHECKING:
@@ -530,6 +531,7 @@ class AiAssistAgent:
 
         # Initialize think tool (planning/reasoning scratchpad)
         self.think_tool = ThinkTool()
+        self.vision_tools = VisionTools(self)
         self.events_tools = EventsTools(
             EventInbox(
                 get_config_dir(),
@@ -787,6 +789,7 @@ class AiAssistAgent:
             [
                 (self.script_execution_tools, "script execution tools (SECURITY: enabled)", False, True),
                 (self.think_tool, "", False, True),
+                (self.vision_tools, "vision tools", False, True),
                 (self.events_tools, "", False, True),
                 (self.transform_tools, "", False, True),
                 (self.json_tools, "JSON query tools (jq)", False, True),
@@ -1401,8 +1404,10 @@ class AiAssistAgent:
         """Resolve the model to use for a given role, falling back to the main model.
 
         Roles: "synthesis" (KG insight synthesis and connection discovery),
-        "compaction" (conversation memory compaction). Any other role uses the main model.
+        "compaction" (conversation memory compaction), "vision" (image analysis). Any other role uses the main model.
         """
+        if role == "vision":
+            return self.config.vision_model or self.config.model
         if role == "synthesis":
             return self.config.synthesis_model or self.config.model
         if role == "compaction":
@@ -1428,9 +1433,11 @@ class AiAssistAgent:
         """Resolve the effort for a role, mirroring ``_model_for``.
 
         A role's own ``:effort`` suffix wins; otherwise it inherits the session
-        effort. Roles: "synthesis", "compaction". Any other role uses the session
+        effort. Roles: "synthesis", "compaction", "vision". Any other role uses the session
         effort.
         """
+        if role == "vision":
+            return self.config.vision_effort or self.config.effort
         if role == "synthesis":
             return self.config.synthesis_effort or self.config.effort
         if role == "compaction":
@@ -1502,7 +1509,7 @@ class AiAssistAgent:
 
         Args:
             response: API response with usage field
-            turn: Current turn number (0-indexed)
+            turn: Session turn number, -1 for synthesis or -2 for vision
             prefix_sha: Fingerprint of the request's tools + system, see _prefix_sha
         """
         import logging
@@ -1511,7 +1518,7 @@ class AiAssistAgent:
             return
 
         usage = response.usage
-        role = "synthesis" if turn == -1 else "session"
+        role = {-1: "synthesis", -2: "vision"}.get(turn, "session")
         model = self._model_for(role)
         provider = provider_for(self.config, role)
         entry = {
@@ -1548,6 +1555,9 @@ class AiAssistAgent:
             entry["cost_usd"] = 0.0
 
         self._turn_token_usage.append(entry)
+
+        if role == "vision":
+            return
 
         # Warn if approaching context limit
         try:
@@ -1921,7 +1931,10 @@ class AiAssistAgent:
         """
         if not self._turn_token_usage:
             return False
-        last_input = prompt_tokens(self._turn_token_usage[-1])
+        last = next((u for u in reversed(self._turn_token_usage) if u.get("turn") != -2), None)
+        if last is None:
+            return False
+        last_input = prompt_tokens(last)
         context_window = self.get_context_window_size()
         return last_input > context_window * self.OBSERVATION_MASKING_THRESHOLD
 

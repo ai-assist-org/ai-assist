@@ -9,6 +9,7 @@ import shlex
 import sys
 import threading
 from collections.abc import Awaitable, Callable
+from concurrent.futures import Future
 from datetime import datetime
 from pathlib import Path
 from typing import Any, cast
@@ -875,6 +876,51 @@ async def handle_skill_invocation(
     return True
 
 
+async def _save_exit_learnings(
+    agent: AiAssistAgent,
+    memory: ConversationMemory,
+    restored: list[dict[str, str]],
+    console: Console,
+    timeout: float = 5.0,
+) -> None:
+    exchanges = [
+        ex
+        for ex in memory.exchanges
+        if ex["user"] != "[Conversation summary]" and all(ex is not old for old in restored)
+    ]
+    if not exchanges or not getattr(agent, "knowledge_graph", None):
+        return
+
+    console.print("[dim]Saving learnings from this session...[/dim]")
+    try:
+        client = client_for(agent, "compaction")
+        model = agent._model_for("compaction")
+        effort = agent._effort_for("compaction")
+        result: Future[list[dict]] = Future()
+
+        def extract() -> None:
+            if not result.set_running_or_notify_cancel():
+                return
+            try:
+                _, facts = memory.summarize_and_extract(client, model, exchanges, effort=effort)
+                result.set_result(facts)
+            except Exception as exc:
+                logger.exception("Exit extraction failed")
+                result.set_exception(exc)
+
+        # asyncio.run joins default executor threads even after a timeout.
+        # Only the pure model request can outlive this wait, never a graph write.
+        threading.Thread(target=extract, daemon=True, name="exit-extraction").start()
+        facts = await asyncio.wait_for(asyncio.wrap_future(result), timeout)
+        if facts:
+            await asyncio.to_thread(agent._save_insights, facts, "exit_extraction")
+    except TimeoutError:
+        logger.exception("Exit extraction timed out")
+        console.print("[yellow]Skipped saving new learnings because the model timed out.[/yellow]")
+    except Exception:
+        logger.exception("Fact extraction on exit failed")
+
+
 async def tui_interactive_mode(agent: AiAssistAgent, state_manager: StateManager):
     """Run interactive mode with TUI enhancements"""
     agent.interactive_mode = True
@@ -964,6 +1010,8 @@ async def tui_interactive_mode(agent: AiAssistAgent, state_manager: StateManager
         conversation_context = saved["messages"]
         conversation_memory.load_exchanges(conversation_context)
         console.print(f"[dim]Restored {len(conversation_memory)} exchange(s) from previous session[/dim]\n")
+
+    restored = list(conversation_memory.exchanges)
 
     # Enable agent introspection of conversation memory
     agent.set_conversation_memory(conversation_memory)
@@ -1265,6 +1313,14 @@ async def tui_interactive_mode(agent: AiAssistAgent, state_manager: StateManager
                 )
         return approved
 
+    async def approve_origin(scope: str) -> str:
+        choice = await _prompt_user_approval("Security: Allow website screenshots and public page resources?", scope)
+        if choice in ("c", "cancel") and agent._cancel_event:
+            agent._cancel_event.set()
+        return choice
+
+    if getattr(agent, "vision_tools", None) is not None:
+        agent.vision_tools.ask_origin = approve_origin
     agent.filesystem_tools.confirmation_callback = command_confirmation_callback
     agent.filesystem_tools.path_confirmation_callback = path_confirmation_callback
 
@@ -1643,25 +1699,7 @@ async def tui_interactive_mode(agent: AiAssistAgent, state_manager: StateManager
             except Exception as e:
                 console.print(f"[red]Error: {e}[/red]\n")
     finally:
-        # Mine durable facts from whatever is still in memory before teardown, so
-        # short sessions that never compacted or were /clear'd still contribute
-        # knowledge. Runs synchronously here because background tasks (below) are
-        # about to be cancelled; _save_insights dedups against existing keys.
-        if conversation_memory.exchanges and getattr(agent, "knowledge_graph", None):
-            console.print("[dim]Saving learnings from this session...[/dim]")
-            try:
-                model = agent._model_for("compaction")
-                _summary, facts = await asyncio.to_thread(
-                    conversation_memory.summarize_and_extract,
-                    client_for(agent, "compaction"),
-                    model,
-                    list(conversation_memory.exchanges),
-                    effort=agent._effort_for("compaction"),
-                )
-                if facts:
-                    await asyncio.to_thread(agent._save_insights, facts, "exit_extraction")
-            except Exception:
-                logger.exception("Fact extraction on exit failed")
+        await _save_exit_learnings(agent, conversation_memory, restored, console)
 
         # Cancel background tasks on exit
         cancelled = await bg_manager.cancel_all()

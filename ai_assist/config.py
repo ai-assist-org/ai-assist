@@ -7,6 +7,7 @@ import stat
 import subprocess  # nosec B404
 from pathlib import Path
 from typing import Literal, cast, get_args
+from urllib.parse import urlsplit
 
 import yaml
 from dotenv import load_dotenv
@@ -395,6 +396,9 @@ def _default_provider() -> ProviderName:
     )
 
 
+SCREENSHOT_APPROVALS = "allowed_screenshot_origins.txt"
+
+
 class AiAssistConfig(BaseModel):
     """Main ai-assist configuration"""
 
@@ -410,6 +414,27 @@ class AiAssistConfig(BaseModel):
         },
         validate_default=True,
     )
+    screenshot_web: bool = Field(
+        default_factory=lambda: os.getenv("AI_ASSIST_SCREENSHOT_WEB", "false").lower() == "true"
+    )
+    screenshot_origins: list[str] = Field(
+        default_factory=lambda: [
+            origin.strip() for origin in os.getenv("AI_ASSIST_SCREENSHOT_ORIGINS", "").split(",") if origin.strip()
+        ]
+    )
+    screenshot_window: bool = Field(
+        default_factory=lambda: os.getenv("AI_ASSIST_SCREENSHOT_WINDOW", "false").lower() == "true"
+    )
+    vision_provider: ProviderName | None = Field(
+        default_factory=lambda: cast(ProviderName | None, os.getenv("AI_ASSIST_VISION_PROVIDER") or None),
+        validate_default=True,
+    )
+    vision_model: str | None = Field(default_factory=lambda: _env_role_model("AI_ASSIST_VISION_MODEL"))
+    vision_effort: EffortSetting | None = Field(default_factory=lambda: _env_role_effort("AI_ASSIST_VISION_MODEL"))
+    vision_dir: Path | None = Field(
+        default_factory=lambda: Path(p).expanduser() if (p := os.getenv("AI_ASSIST_VISION_DIR")) else None
+    )
+
     synthesis_provider: ProviderName | None = Field(
         default_factory=lambda: cast(ProviderName | None, os.getenv("AI_ASSIST_SYNTHESIS_PROVIDER") or None),
         validate_default=True,
@@ -421,7 +446,21 @@ class AiAssistConfig(BaseModel):
 
     @model_validator(mode="after")
     def validate_providers(self) -> AiAssistConfig:
-        for role in ("compaction", "synthesis"):
+        for item in self.screenshot_origins:
+            parsed = urlsplit(item)
+            if (
+                parsed.scheme not in ("http", "https")
+                or not parsed.hostname
+                or parsed.username is not None
+                or parsed.path not in ("", "/")
+                or parsed.query
+                or parsed.fragment
+                or "\\" in item
+                or any(ord(c) <= 32 for c in item)
+                or parsed.port == 0
+            ):
+                raise ValueError("Set AI_ASSIST_SCREENSHOT_ORIGINS to comma-separated HTTP(S) origins without paths")
+        for role in ("compaction", "synthesis", "vision"):
             if getattr(self, f"{role}_provider") and not getattr(self, f"{role}_model"):
                 raise ValueError(f"Set AI_ASSIST_{role.upper()}_MODEL with the provider")
         for level in self.tier_providers:
@@ -699,7 +738,16 @@ class AiAssistConfig(BaseModel):
     events_rescan_interval: float = Field(
         default_factory=lambda: float(os.getenv("AI_ASSIST_EVENTS_RESCAN_INTERVAL", "30")), gt=0
     )
-    repeatable_tools: list[str] = Field(default_factory=lambda: ["internal__events_*", *_env_repeatable_tools()])
+    repeatable_tools: list[str] = Field(
+        default_factory=lambda: [
+            "internal__events_*",
+            "internal__screenshot_*",
+            "internal__analyze_image",
+            "internal__extract_image_text",
+            "internal__compare_images",
+            *_env_repeatable_tools(),
+        ]
+    )
 
     # Adaptive truncation limits (percentage of context window)
     message_limit_pct: float = Field(

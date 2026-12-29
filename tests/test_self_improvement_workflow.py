@@ -178,6 +178,12 @@ def signals(tmp_path, flow, awk_dir):
         {"tool_name": "internal__read_file", "arguments": {}, "timestamp": "2026-11-05T06:00:00", "pid": 100},
         audit_entry("internal__execute_command", "command", "approved", "git worktree list"),
         audit_entry("internal__execute_command", "command", "approved", "cd /srv && git worktree list --porcelain"),
+        *[
+            audit_entry("internal__screenshot_web", "screenshot", answer, "https://one.example", task=None)
+            for answer in ("approved", "approved (always)", "pre-approved", "auto-denied (non-interactive)")
+        ],
+        audit_entry("internal__screenshot_web", "screenshot", "denied", "https://two.example:8443"),
+        audit_entry("internal__screenshot_web", "vision", "refused", "Website screenshot access denied"),
         audit_entry("internal__execute_command", "command", "approved", "whoami"),
         audit_entry("internal__execute_command", "command", "approved (always)", "whoami"),
         audit_entry("internal__execute_command", "command", "approved", "LC_ALL=C git branch -a | head -5"),
@@ -271,6 +277,8 @@ def test_security_prompts_are_rolled_up(signals):
         ("command", "python3 -m pytest", "-"),
         ("path", "path for tool", "-"),
         ("command", "git worktree list", "-"),
+        ("screenshot", "https://one.example", "-"),
+        ("screenshot", "https://two.example:8443", "-"),
         ("command", "whoami", "-"),
         ("command", "git branch", "-"),
         ("command", "git log", "-"),
@@ -281,6 +289,11 @@ def test_security_prompts_are_rolled_up(signals):
     assert cat["sample"] == "cat /etc/hosts"
     path = prompts[("path", "path for uv", "-")]
     assert (path["denied"], path["sample"]) == (1, "Access path: /help Reason: cd /srv && uv run app /help")
+    site = prompts[("screenshot", "https://one.example", "-")]
+    other = prompts[("screenshot", "https://two.example:8443", "-")]
+    assert (site["count"], site["approved"], site["always"]) == (2, 2, 1)
+    assert other["count"] == other["denied"] == 1
+    assert site["signature"] != other["signature"]
     who = prompts[("command", "whoami", "-")]
     assert (who["count"], who["approved"], who["always"], who["denied"], who["auto_denied"]) == (2, 2, 1, 0, 0)
     assert "grep -c x f | awk" in prompts[("command", "awk (arbitrary code)", "-")]["sample"]

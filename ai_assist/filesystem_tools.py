@@ -18,7 +18,7 @@ from typing import Any
 
 from .audit import AUDIT_SINK_ENV, record_authorization_event
 from .command_timeout import current_command_timeout_budget
-from .config import DEFAULT_COMMAND_TIMEOUT_MAX_SECONDS, AiAssistConfig, get_config_dir
+from .config import DEFAULT_COMMAND_TIMEOUT_MAX_SECONDS, SCREENSHOT_APPROVALS, AiAssistConfig, get_config_dir
 from .redaction import REDACT_CONFIG_FILE, filter_sensitive_env
 from .security import MCP_TOOL_DEFINITIONS_FILE
 
@@ -212,6 +212,7 @@ PROTECTED_CONFIG_FILES = frozenset(
     {
         ALLOWED_COMMANDS_FILE,
         ALLOWED_PATHS_FILE,
+        SCREENSHOT_APPROVALS,
         "skill_env.json",
         # Files whose contents get executed or trusted at load time
         "mcp_servers.yaml",
