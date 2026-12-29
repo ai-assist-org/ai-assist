@@ -1787,8 +1787,7 @@ sidecar, and inspected egress:</p>
 <a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a><span class="w">  </span>--egress-policy<span class="o">=</span>/path/to/ai-assist/examples/coding-agent-egress.json
 </code></pre></div>
 <p>Add <code>vertex</code> to the feature list if the agent authenticates to Vertex AI. Do not
-add <code>ssh</code> or <code>dbus</code>: the inspected sandbox refuses to mount host SSH and D-Bus
-sockets.</p>
+add <code>ssh</code>: the inspected sandbox refuses to mount the host SSH agent.</p>
 <h3 id="optional-github-cli-and-gpg">Optional: GitHub CLI and GPG<a class="headerlink" href="#optional-github-cli-and-gpg" title="Permanent link">&para;</a></h3>
 <p>The <code>gh</code> and <code>gpg</code> features are compatible with <code>egress-proxy</code>. Include them
 only when the workflow needs them:</p>
@@ -2020,7 +2019,7 @@ restricted identifiers, and what to do after an egress refusal.</p>
 <p>The default permission mode is <code>manual</code>: the agent asks before running commands
 and touching paths. <code>AI_ASSIST_PERMISSION_MODE=autonomous</code> removes those inner
 prompts, which is reasonable only because this stack has other boundaries:
-read-only mounts, no host SSH or D-Bus, no direct egress, and an inspected,
+read-only mounts, no host SSH, no direct egress, and an inspected,
 explicit allowlist. It does not stop the agent from reading anything mounted or
 from using its model or GitHub credentials.</p>
 <p>Set the mode in <code>.env</code> before running:</p>
@@ -2302,8 +2301,8 @@ the sandbox start with <code>Sandbox cannot start: ...</code>.</p>
 <td>The built-in <code>gpg</code> feature mounts <code>~/.gnupg</code> read-only and cannot start its agent. Use host-side signing or the dedicated writable GPG home from step 4.</td>
 </tr>
 <tr>
-<td>SSH or D-Bus feature rejected</td>
-<td><code>ssh</code> and <code>dbus</code> are incompatible with <code>egress-proxy</code>. Use a separate, non-inspected instance if you need them.</td>
+<td>SSH feature rejected</td>
+<td><code>ssh</code> is incompatible with <code>egress-proxy</code>. Use a separate, non-inspected instance if you need it.</td>
 </tr>
 </tbody>
 </table>

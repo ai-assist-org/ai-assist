@@ -1467,8 +1467,8 @@ for people (and agents) changing the code.</p>
    vector embeddings for entities, change detection and memory.</li>
 <li><strong>Agent Skills</strong> (<code>skills_loader.py</code>, <code>skills_manager.py</code>) — agentskills.io
    skills with optional sandboxed scripts.</li>
-<li><strong>Event sources</strong> (<code>event_sources.py</code>, <code>event_source_mqtt.py</code>,
-   <code>event_source_dbus.py</code>, <code>event_source_file.py</code>) — reactive task triggering.</li>
+<li><strong>Event sources</strong> (<code>event_sources.py</code>,
+   <code>event_source_file.py</code>) — reactive task triggering.</li>
 </ol>
 <p>Interaction modes: <strong>interactive</strong> (<code>tui_interactive.py</code>), <strong>plan mode</strong>
 (<code>plan_mode.py</code>, <code>/plan</code>), <strong>monitor</strong> (<code>monitors.py</code>, <code>task_runner.py</code>),
@@ -1707,7 +1707,7 @@ The ai-assist container never sees MCP server credentials.</p>
   <code>compose.yaml</code>/<code>.env</code> and a bind-mounted <code>sandbox/</code> directory.</li>
 <li><strong>Readiness</strong>: <code>_wait_for_mcp_servers()</code> polls TCP ports before launching.</li>
 <li><strong>CLI</strong>: <code>ai-assist /sandbox init|run|stop|list|delete|service</code>.</li>
-<li><strong>Features</strong>: <code>--features=ssh,gpg,git,gh,dci,dbus,web</code> (default
+<li><strong>Features</strong>: <code>--features=ssh,gpg,git,gh,dci,web</code> (default
   <code>git,dci,vertex</code>; <code>web</code> enables <code>internal__web_search</code>/<code>web_fetch</code>, off
   otherwise so an autonomous agent cannot send private work to search
   providers). Vertex AI (gcloud) is always included.</li>
@@ -1758,9 +1758,8 @@ comes from the host's <code>/etc/localtime</code>.</p>
   since overlapping reloads would leave untracked duplicate timers.</li>
 <li><strong>ActionLoader</strong> (<code>action_loader.py</code>) — load/save, auto-migration.</li>
 <li><strong>ActionTools</strong> (<code>action_tools.py</code>) — agent CRUD tools.</li>
-<li><strong>EventSource</strong> ABC (<code>event_sources.py</code>) — MQTT (<code>ai-assist[mqtt]</code>), D-Bus
-  (<code>ai-assist[dbus]</code>), file/glob (<code>watchdog</code>, no extra deps). MQTT pulls in
-  <code>aiomqtt</code>, D-Bus in <code>dbus-next</code>.</li>
+<li><strong>EventSource</strong> ABC (<code>event_sources.py</code>) — file/glob (<code>watchdog</code>, no extra
+  deps) and MCP event-bridge notifications.</li>
 </ul>
 <p>Configuration shape and examples are in
 <a href="https://github.com/ai-assist-org/ai-assist/blob/main/README.md#event-driven-actions">README § Event-Driven Actions</a> and
@@ -1913,7 +1912,7 @@ per call. See <code>SECURITY.md</code> §6 for the record format, rotation and
 <a id="__codelineno-2-18" name="__codelineno-2-18" href="#__codelineno-2-18"></a>├── action_*.py                # Action model, engine, scheduler, loader, tools
 <a id="__codelineno-2-19" name="__codelineno-2-19" href="#__codelineno-2-19"></a>├── awl_executor.py            # Shared AWL script execution
 <a id="__codelineno-2-20" name="__codelineno-2-20" href="#__codelineno-2-20"></a>├── event_sources.py           # Pluggable event source system
-<a id="__codelineno-2-21" name="__codelineno-2-21" href="#__codelineno-2-21"></a>├── event_source_*.py          # MQTT, D-Bus, file sources
+<a id="__codelineno-2-21" name="__codelineno-2-21" href="#__codelineno-2-21"></a>├── event_source_*.py          # file, MCP sources
 <a id="__codelineno-2-22" name="__codelineno-2-22" href="#__codelineno-2-22"></a>├── background_tasks.py        # Background task manager
 <a id="__codelineno-2-23" name="__codelineno-2-23" href="#__codelineno-2-23"></a>├── background_task_tools.py   # Background task tools
 <a id="__codelineno-2-24" name="__codelineno-2-24" href="#__codelineno-2-24"></a>├── *_tools.py                 # Tool implementations
