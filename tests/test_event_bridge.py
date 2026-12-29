@@ -15,8 +15,8 @@ def _make_bridge_event(**kwargs) -> BridgeEvent:
         "id": "evt-001",
         "timestamp": datetime(2026, 5, 5, 12, 0, 0),
         "type": "notify",
-        "source_task": "MQTT Alert Handler",
-        "source_type": "mqtt",
+        "source_task": "File Alert Handler",
+        "source_type": "file",
         "title": "Alert received",
         "body": "CPU usage is at 95%",
         "event_data": {"topic": "alerts/cpu"},
@@ -31,8 +31,8 @@ class TestBridgeEvent:
         event = _make_bridge_event()
         assert event.id == "evt-001"
         assert event.type == "notify"
-        assert event.source_task == "MQTT Alert Handler"
-        assert event.source_type == "mqtt"
+        assert event.source_task == "File Alert Handler"
+        assert event.source_type == "file"
         assert event.level == "warning"
 
     def test_default_values(self):
@@ -71,7 +71,7 @@ class TestBridgePublisher:
         assert len(lines) == 1
         parsed = json.loads(lines[0])
         assert parsed["id"] == "evt-001"
-        assert parsed["source_task"] == "MQTT Alert Handler"
+        assert parsed["source_task"] == "File Alert Handler"
 
     @pytest.mark.asyncio
     async def test_publish_appends(self, tmp_path):

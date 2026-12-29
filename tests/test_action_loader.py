@@ -21,7 +21,7 @@ def sample_actions_data():
     return {
         "version": "2.0",
         "event_sources": {
-            "mqtt": {"broker": "localhost", "port": 1883},
+            "file": {"debounce_seconds": 1.0},
         },
         "actions": [
             {
@@ -38,7 +38,7 @@ def sample_actions_data():
             },
             {
                 "name": "Alert Handler",
-                "trigger": {"type": "mqtt", "topic": "alerts/#"},
+                "trigger": {"type": "file", "path": "/tmp/watch/alerts"},
                 "prompt": "Analyze alert",
                 "notify": True,
             },
@@ -63,15 +63,15 @@ class TestActionLoader:
         assert actions[1].name == "Morning Report"
         assert actions[1].trigger_type == "schedule"
         assert actions[2].name == "Alert Handler"
-        assert actions[2].trigger_type == "mqtt"
+        assert actions[2].trigger_type == "file"
 
     def test_load_event_source_configs(self, temp_json_file, sample_actions_data):
         temp_json_file.write_text(json.dumps(sample_actions_data))
         loader = ActionLoader(temp_json_file)
         configs = loader.load_event_source_configs()
 
-        assert "mqtt" in configs
-        assert configs["mqtt"]["broker"] == "localhost"
+        assert "file" in configs
+        assert configs["file"]["debounce_seconds"] == 1.0
 
     def test_load_from_missing_file(self, temp_json_file):
         loader = ActionLoader(temp_json_file)
@@ -136,7 +136,7 @@ class TestActionLoader:
         loader.save_actions(actions)
 
         data = json.loads(temp_json_file.read_text())
-        assert "mqtt" in data["event_sources"]
+        assert "file" in data["event_sources"]
         assert len(data["actions"]) == 4
 
     def test_save_creates_parent_dir(self, tmp_path):
@@ -212,7 +212,7 @@ class TestMigration:
 
         old_data = {
             "version": "1.0",
-            "event_sources": {"mqtt": {"broker": "localhost"}},
+            "event_sources": {"file": {"debounce_seconds": 1.0}},
             "monitors": [
                 {"name": "Mon1", "prompt": "Check stuff", "interval": "5m", "notify": True},
             ],
@@ -245,7 +245,7 @@ class TestMigration:
 
         old_data = {
             "version": "1.0",
-            "event_sources": {"mqtt": {"broker": "mqtt.local", "port": 8883}},
+            "event_sources": {"file": {"debounce_seconds": 2.0}},
             "monitors": [{"name": "Mon", "prompt": "T", "interval": "5m"}],
             "tasks": [],
         }
@@ -255,7 +255,7 @@ class TestMigration:
         loader.migrate_from_old_format(old_schedules)
 
         configs = loader.load_event_source_configs()
-        assert configs["mqtt"]["broker"] == "mqtt.local"
+        assert configs["file"]["debounce_seconds"] == 2.0
 
     def test_migrate_interval_with_range(self, tmp_path):
         old_schedules = tmp_path / "schedules.json"

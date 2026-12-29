@@ -21,7 +21,7 @@ class TaskDefinition:
     name: str
     prompt: str
     interval: str | None = None  # e.g., "5m", "1h", "morning on weekdays"
-    trigger: dict[str, Any] | None = None  # e.g., {"type": "mqtt", "topic": "alerts/#"}
+    trigger: dict[str, Any] | None = None  # e.g., {"type": "file", "path": "~/.ai-assist/watch/*"}
     description: str | None = None
     enabled: bool = True
     conditions: list[dict] = field(default_factory=list)

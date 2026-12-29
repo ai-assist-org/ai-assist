@@ -338,13 +338,13 @@ def test_mcp_prompt_with_nested_path():
 def test_event_triggered_task():
     """Test TaskDefinition with trigger instead of interval"""
     task = TaskDefinition(
-        name="MQTT Task",
+        name="File Task",
         prompt="Handle alert: ${event.payload}",
-        trigger={"type": "mqtt", "topic": "alerts/#"},
+        trigger={"type": "file", "path": "/tmp/watch/alerts.txt"},
     )
     task.validate()
     assert task.is_event_triggered is True
-    assert task.trigger == {"type": "mqtt", "topic": "alerts/#"}
+    assert task.trigger == {"type": "file", "path": "/tmp/watch/alerts.txt"}
     assert task.interval is None
 
 
@@ -368,7 +368,7 @@ def test_validate_rejects_both_interval_and_trigger():
         name="Both",
         prompt="Test",
         interval="5m",
-        trigger={"type": "mqtt", "topic": "t"},
+        trigger={"type": "file", "path": "/tmp/watch/t"},
     )
     with pytest.raises(ValueError, match="cannot have both"):
         task.validate()
@@ -388,12 +388,12 @@ def test_validate_trigger_requires_type():
 def test_from_dict_with_trigger():
     """Test from_dict parses trigger field"""
     data = {
-        "name": "MQTT Monitor",
+        "name": "File Monitor",
         "prompt": "Handle: ${event.payload}",
-        "trigger": {"type": "mqtt", "topic": "alerts/#"},
+        "trigger": {"type": "file", "path": "/tmp/watch/alerts.txt"},
     }
     task = TaskDefinition.from_dict(data)
-    assert task.trigger == {"type": "mqtt", "topic": "alerts/#"}
+    assert task.trigger == {"type": "file", "path": "/tmp/watch/alerts.txt"}
     assert task.interval is None
     assert task.is_event_triggered is True
 
@@ -414,9 +414,9 @@ def test_from_dict_with_interval_backward_compat():
 def test_interval_seconds_on_event_triggered_raises():
     """Test that interval_seconds raises on event-triggered task"""
     task = TaskDefinition(
-        name="MQTT Task",
+        name="File Task",
         prompt="Test",
-        trigger={"type": "mqtt", "topic": "t"},
+        trigger={"type": "file", "path": "/tmp/watch/t"},
     )
     with pytest.raises(ValueError, match="Event-triggered"):
         _ = task.interval_seconds
@@ -425,9 +425,9 @@ def test_interval_seconds_on_event_triggered_raises():
 def test_is_time_based_on_event_triggered():
     """Test that is_time_based returns False for event-triggered tasks"""
     task = TaskDefinition(
-        name="MQTT Task",
+        name="File Task",
         prompt="Test",
-        trigger={"type": "mqtt", "topic": "t"},
+        trigger={"type": "file", "path": "/tmp/watch/t"},
     )
     assert task.is_time_based is False
 
@@ -435,8 +435,8 @@ def test_is_time_based_on_event_triggered():
 def test_is_interval_with_range_on_event_triggered():
     """Test that is_interval_with_range returns False for event-triggered tasks"""
     task = TaskDefinition(
-        name="MQTT Task",
+        name="File Task",
         prompt="Test",
-        trigger={"type": "mqtt", "topic": "t"},
+        trigger={"type": "file", "path": "/tmp/watch/t"},
     )
     assert task.is_interval_with_range is False

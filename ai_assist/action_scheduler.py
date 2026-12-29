@@ -169,8 +169,8 @@ class ActionScheduler:
         self.startup_handles.clear()
 
     async def _start_event_sources(self) -> None:
-        # Never leave a previous manager's listeners running (e.g. duplicate MQTT
-        # clients knocking each other off the broker)
+        # Never leave a previous manager's listeners running (duplicate clients
+        # would each see the same events)
         await self._stop_event_sources()
         event_configs = self.loader.load_event_source_configs()
         event_actions = [a for a in self.actions if a.is_event_based and a.enabled]

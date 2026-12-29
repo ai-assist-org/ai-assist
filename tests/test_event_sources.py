@@ -60,13 +60,13 @@ class TestEventContext:
         assert event.timestamp == datetime(2026, 5, 5, 12, 0, 0)
 
     def test_default_timestamp(self):
-        event = EventContext(source_type="mqtt", event_type="message", payload="x", metadata={})
+        event = EventContext(source_type="file", event_type="message", payload="x", metadata={})
         assert isinstance(event.timestamp, datetime)
 
     def test_metadata_access(self):
-        event = _make_event(metadata={"topic": "alerts/cpu", "qos": 1})
-        assert event.metadata["topic"] == "alerts/cpu"
-        assert event.metadata["qos"] == 1
+        event = _make_event(metadata={"path": "/tmp/watch/alerts", "count": 1})
+        assert event.metadata["path"] == "/tmp/watch/alerts"
+        assert event.metadata["count"] == 1
 
 
 class TestEventSourceABC:

@@ -31,12 +31,11 @@ logger = logging.getLogger(__name__)
 
 TEMPLATES_DIR = Path(__file__).parent / "sandbox_templates"
 
-ALL_FEATURES = {"ssh", "gpg", "git", "gh", "dci", "dbus", "vertex", "web", "egress-proxy"}
+ALL_FEATURES = {"ssh", "gpg", "git", "gh", "dci", "vertex", "web", "egress-proxy"}
 DEFAULT_FEATURES = {"git", "dci", "vertex"}
 # Features that widen what the sandbox can reach, read or do
 HOST_ACCESS_WARNINGS = {
     "ssh": "the SSH agent lets the sandbox log in to every host your keys can reach",
-    "dbus": "the session bus lets the sandbox start programs on the host (e.g. via systemd --user)",
     "gpg": "your GnuPG keyring is readable inside the sandbox",
     "gh": "your GitHub CLI credentials and GITHUB_TOKEN are usable inside the sandbox",
     "web": "web search and fetch send what the agent is working on to third-party providers",
@@ -225,11 +224,6 @@ def _build_compose(
         environment["GH_CONFIG_DIR"] = "/host-config/gh"
         environment["GITHUB_TOKEN"] = "${GITHUB_TOKEN:-}"
 
-    if "dbus" in features:
-        volumes.append("${XDG_RUNTIME_DIR:-/run/user/1000}/bus:/dbus-socket")
-        environment["DBUS_SESSION_BUS_ADDRESS"] = "unix:path=/dbus-socket"
-        if "label=disable" not in security_opt:
-            security_opt.append("label=disable")
     ai_assist_service: dict = {
         "image": image,
         "userns_mode": "keep-id",
@@ -447,8 +441,8 @@ def sandbox_init(
         timezone = _host_timezone()
     if features is None:
         features = set(DEFAULT_FEATURES)
-    if "egress-proxy" in features and features & {"ssh", "dbus"}:
-        raise ValueError("The inspected sandbox cannot mount host SSH or D-Bus sockets")
+    if "egress-proxy" in features and "ssh" in features:
+        raise ValueError("The inspected sandbox cannot mount the host SSH agent")
     for feature in sorted(features & HOST_ACCESS_WARNINGS.keys()):
         console_print(f"Warning: feature '{feature}': {HOST_ACCESS_WARNINGS[feature]}.")
 
@@ -1066,7 +1060,7 @@ def _print_init_usage():
     console_print()
     console_print(f"Available features: {', '.join(sorted(ALL_FEATURES))}")
     console_print(f"Default: {','.join(sorted(DEFAULT_FEATURES))}")
-    console_print("ssh, gpg, gh and dbus give the sandbox host credentials or host control: enable them explicitly.")
+    console_print("ssh, gpg and gh give the sandbox host credentials or host control: enable them explicitly.")
     console_print()
     console_print(f"Default image: {DEFAULT_IMAGE}")
     console_print(f"Default timezone: the host's ({_host_timezone() or 'undetermined: UTC'}); --timezone= for UTC")

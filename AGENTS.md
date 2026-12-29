@@ -138,7 +138,7 @@ The full tree is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#code-map).
 | Skills | agentskills.io; model-invoked and slash commands; sandboxed scripts | [Skills](docs/PERSONAL_SKILLS.md) |
 | Plugins | Claude Code bundle subset; namespaced skills and MCP servers | [Plugins](docs/PLUGINS.md) |
 | Sandbox | podman-compose instance per service, one credential each | [ARCHITECTURE](docs/ARCHITECTURE.md#sandbox-instances) |
-| Actions | trigger + prompt; interval, schedule, once, MQTT, D-Bus, file | [Scheduled actions](docs/SCHEDULED_ACTIONS.md) |
+| Actions | trigger + prompt; interval, schedule, once, file, MCP events | [Scheduled actions](docs/SCHEDULED_ACTIONS.md) |
 | Background tasks | Long queries in the same event loop; result handed back once | [ARCHITECTURE](docs/ARCHITECTURE.md#background-tasks-interactive-mode) |
 | Services | systemd (Linux) / launchd (macOS) for `/monitor` | [ARCHITECTURE](docs/ARCHITECTURE.md#service-management) |
 | Tools | Built-ins, MCP tools, progressive disclosure, audit | [ARCHITECTURE](docs/ARCHITECTURE.md#tools-architecture) |

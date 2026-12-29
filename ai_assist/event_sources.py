@@ -1,7 +1,6 @@
 """Pluggable event source system for reactive task triggering"""
 
 import asyncio
-import importlib.util
 import logging
 from abc import ABC, abstractmethod
 from collections.abc import Awaitable, Callable
@@ -24,7 +23,7 @@ class EventContext:
 
 
 class EventSource(ABC):
-    """Base class for pluggable event sources (MQTT, DBUS, etc.)"""
+    """Base class for pluggable event sources (file, MCP, etc.)"""
 
     @property
     @abstractmethod
@@ -71,32 +70,6 @@ class EventSourceManager:
 
     def register_available_sources(self, configs: dict[str, Any]) -> None:
         """Register event sources based on config and available dependencies"""
-        if "mqtt" in configs:
-            if importlib.util.find_spec("aiomqtt") is not None:
-                from .event_source_mqtt import MqttEventSource
-
-                mqtt_source = MqttEventSource(configs["mqtt"])
-                self.register_source("mqtt", mqtt_source)
-                logger.info("Event source enabled: MQTT (broker: %s:%s)", mqtt_source.broker, mqtt_source.port)
-            else:
-                logger.warning(
-                    "MQTT event source configured but aiomqtt not installed. "
-                    "Install with: pip install ai-assist[mqtt]"
-                )
-
-        if "dbus" in configs:
-            if importlib.util.find_spec("dbus_next") is not None:
-                from .event_source_dbus import DbusEventSource
-
-                dbus_source = DbusEventSource(configs["dbus"])
-                self.register_source("dbus", dbus_source)
-                logger.info("Event source enabled: D-Bus (%s bus)", dbus_source.default_bus_type)
-            else:
-                logger.warning(
-                    "D-Bus event source configured but dbus-next not installed. "
-                    "Install with: pip install ai-assist[dbus]"
-                )
-
         if "file" in configs:
             from .event_source_file import FileEventSource
 

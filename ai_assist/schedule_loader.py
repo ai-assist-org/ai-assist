@@ -54,7 +54,7 @@ class ScheduleLoader:
         """Load event source configurations from JSON file
 
         Returns:
-            Dict of source_type -> config, e.g. {"mqtt": {"broker": "localhost"}}
+            Dict of source_type -> config, e.g. {"file": {"debounce_seconds": 1.0}}
         """
         data = self._load_json()
         return data.get("event_sources", {})

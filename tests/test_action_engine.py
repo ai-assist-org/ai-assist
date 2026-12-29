@@ -47,10 +47,10 @@ def _make_action(**kwargs) -> ActionDefinition:
 
 def _make_event(**kwargs) -> EventContext:
     defaults = {
-        "source_type": "mqtt",
+        "source_type": "file",
         "event_type": "message",
         "payload": "CPU usage 95%",
-        "metadata": {"topic": "alerts/cpu", "qos": 0},
+        "metadata": {"path": "/tmp/watch/alerts.txt"},
         "timestamp": datetime(2026, 5, 7, 12, 0, 0),
     }
     defaults.update(kwargs)
@@ -99,7 +99,7 @@ class TestActionEngine:
         mock_agent.query.return_value = "Alert analyzed"
         action = _make_action(
             prompt="Analyze this alert",
-            trigger={"type": "mqtt", "topic": "alerts/#"},
+            trigger={"type": "file", "path": "/tmp/watch/alerts.txt"},
         )
         event = _make_event()
 
@@ -107,7 +107,7 @@ class TestActionEngine:
 
         assert result.success is True
         called_prompt = mock_agent.query.call_args[0][0]
-        assert "mqtt" in called_prompt
+        assert "file" in called_prompt
         assert "CPU usage 95%" in called_prompt
         assert "Analyze this alert" in called_prompt
 
@@ -146,7 +146,7 @@ class TestActionEngine:
     @pytest.mark.asyncio
     async def test_execute_records_event_source_in_history(self, engine, mock_agent, state_manager):
         mock_agent.query.return_value = "Done"
-        action = _make_action(name="evtaction", trigger={"type": "mqtt", "topic": "t"})
+        action = _make_action(name="evtaction", trigger={"type": "file", "path": "/tmp/watch/t"})
         event = _make_event()
 
         await engine.execute_action(action, event_context=event)
@@ -154,7 +154,7 @@ class TestActionEngine:
         history = state_manager.get_history("action_evtaction", limit=1)
         assert len(history) == 1
         result_data = history[0].get("result", history[0])
-        assert result_data.get("event_source") == "mqtt"
+        assert result_data.get("event_source") == "file"
 
     @pytest.mark.asyncio
     @pytest.mark.asyncio
@@ -198,20 +198,20 @@ class TestActionEngine:
         mock_agent.query.return_value = "ok"
         action = _make_action(
             prompt="Handle the event",
-            trigger={"type": "dbus", "interface": "org.fd.UDisks2", "signal": "Added"},
+            trigger={"type": "mcp", "server": "telegram", "event": "channel.message"},
         )
         event = _make_event(
-            source_type="dbus",
-            event_type="signal",
+            source_type="mcp",
+            event_type="channel.message",
             payload="['/dev/sdb1']",
-            metadata={"interface": "org.fd.UDisks2", "signal": "Added", "path": "/org/fd"},
+            metadata={"server": "telegram", "data": {"chat_id": "42"}},
         )
 
         await engine.execute_action(action, event_context=event)
 
         called_prompt = mock_agent.query.call_args[0][0]
-        assert "dbus" in called_prompt
-        assert "org.fd.UDisks2" in called_prompt
+        assert "mcp" in called_prompt
+        assert "telegram" in called_prompt
         assert "['/dev/sdb1']" in called_prompt
         assert "Handle the event" in called_prompt
 

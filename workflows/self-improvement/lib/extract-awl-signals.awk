@@ -62,7 +62,7 @@ function tosecs(d, t,  a, b, y, m, era, yoe, doy, doe) {
   return ((era * 146097 + doe - 719468) * 24 + b[1]) * 3600 + b[2] * 60 + b[3]
 }
 
-# "ai_assist.event_source_mqtt" -> "event_source_mqtt"
+# "ai_assist.event_source_file" -> "event_source_file"
 function component(lg) { sub(/^ai_assist\./, "", lg); return lg }
 
 # query_limits: space-separated limits in seconds (the wrapper passes the

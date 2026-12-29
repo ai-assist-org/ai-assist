@@ -26,7 +26,7 @@ Works with skills like:
 - 🔌 **MCP Integration**: Connect to any MCP server for tools and data
 - 📊 **Monitoring**: Automated scheduled checks with smart notifications
 - ⏰ **Scheduled Actions**: One-shot future actions with notifications
-- ⚡ **Event Reactions**: Run actions for MQTT, D-Bus, filesystem, and MCP server events
+- ⚡ **Event Reactions**: Run actions for filesystem and MCP server events
 - 💬 **Interactive Mode**: Rich TUI with streaming responses and history
 - **Consistent execution**: Interactive queries, background tasks, and workflows share one streaming engine
 - 🧠 **Knowledge Graph**: Temporal database tracking entities and changes
@@ -518,63 +518,7 @@ When `notify` is true, you'll receive notifications on task completion via:
 
 ### Event-Driven Actions
 
-React to external events via MQTT, D-Bus, filesystem changes, or a local MCP event bridge. Actions in `~/.ai-assist/event-event-schedules.json` use a unified **trigger + prompt** model. D-Bus triggers support per-trigger bus selection (`system` or `session`).
-
-**Example: USB device monitoring**
-
-```json
-{
-  "event_sources": { "dbus": {} },
-  "actions": [
-    {
-      "name": "USB Filesystem Mounted",
-      "trigger": {
-        "type": "dbus",
-        "interface": "org.freedesktop.DBus.Properties",
-        "signal": "PropertiesChanged",
-        "bus": "system",
-        "payload_contains": "MountPoints"
-      },
-      "prompt": "A USB filesystem was just mounted. Describe the device.",
-      "notify": true,
-      "notification_channels": ["desktop", "console", "file"]
-    }
-  ]
-}
-```
-
-**Example: "Welcome back" briefing on screen unlock**
-
-```json
-{
-  "actions": [
-    {
-      "name": "Screen Locked",
-      "trigger": {
-        "type": "dbus",
-        "interface": "org.gnome.ScreenSaver",
-        "signal": "ActiveChanged",
-        "bus": "session",
-        "payload_contains": "True"
-      },
-      "prompt": "Save the current timestamp to the report screen-lock-time."
-    },
-    {
-      "name": "Welcome Back Briefing",
-      "trigger": {
-        "type": "dbus",
-        "interface": "org.gnome.ScreenSaver",
-        "signal": "ActiveChanged",
-        "bus": "session",
-        "payload_contains": "False"
-      },
-      "prompt": "The user just unlocked their screen. Read the screen-lock-time report, check recent notifications, and give a brief summary of how long they were away and what happened.",
-      "notify": true,
-      "notification_channels": ["desktop", "console", "file"]
-    }
-  ]
-}
-```
+React to external events via filesystem changes or a local MCP event bridge. Actions in `~/.ai-assist/event-event-schedules.json` use a unified **trigger + prompt** model.
 
 **Example: React to new files in a directory**
 
@@ -633,11 +577,11 @@ The bridge should send only identifiers and event metadata; the action fetches
 contents through ordinary MCP tools. See the Recipes section of the website for
 provider-specific setup guides.
 
-**Trigger types**: `interval`, `schedule`, `interval_range`, `once`, `mqtt`, `dbus`, `file`, `mcp`
+**Trigger types**: `interval`, `schedule`, `interval_range`, `once`, `file`, `mcp`
 
 **Event filtering**: `payload_contains` and `payload_regex` filter events before execution. Burst signals are debounced (3s window).
 
-**Optional dependencies**: `pip install ai-assist[mqtt]` for MQTT, `pip install ai-assist[dbus]` for D-Bus. File watching uses the `watchdog` library (included by default).
+File watching uses the `watchdog` library (included by default).
 
 The agent can also create/update/delete actions at runtime via built-in tools (`internal__create_action`, `internal__list_actions`, etc.).
 
@@ -741,7 +685,7 @@ startup. Rootless network
 guards own the workload network namespaces and record refused direct packets
 before the kernel rejects them. Containers in the same sandbox instance can
 communicate directly on any port; external traffic still follows the egress
-policy. SSH-agent and host D-Bus mounts are incompatible
+policy. The host SSH agent mount is incompatible
 with this mode. The host kernel must provide `nfnetlink_queue`. On an internal
 network without DNS (such as RHEL 8 Podman CNI), pass
 `--egress-subnet=10.89.1.0/24` at init. Choose a private IPv4 subnet unused
@@ -816,7 +760,7 @@ ai-assist /sandbox service my-agent stop
 ai-assist /sandbox service my-agent remove
 ```
 
-Available features: `ssh` (agent forwarding), `gpg` (commit signing), `git` (gitconfig), `gh` (GitHub CLI), `dci` (DCI MCP server), `dbus` (session bus), `web` (web search and fetch).
+Available features: `ssh` (agent forwarding), `gpg` (commit signing), `git` (gitconfig), `gh` (GitHub CLI), `dci` (DCI MCP server), `web` (web search and fetch).
 
 Set `AI_ASSIST_PERMISSION_MODE` to `manual` (default), `auto`, or `autonomous`.
 Auto mode skips approval for conservative local development operations and asks

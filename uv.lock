@@ -46,9 +46,6 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
-dbus = [
-    { name = "dbus-next" },
-]
 dev = [
     { name = "bandit" },
     { name = "black" },
@@ -77,9 +74,6 @@ mlflow = [
     { name = "mlflow-skinny" },
     { name = "sqlalchemy" },
 ]
-mqtt = [
-    { name = "aiomqtt" },
-]
 screenshots = [
     { name = "dbus-next" },
     { name = "playwright" },
@@ -105,12 +99,10 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "agent-eval-harness", marker = "extra == 'eval'", git = "https://github.com/opendatahub-io/agent-eval-harness.git" },
-    { name = "aiomqtt", marker = "extra == 'mqtt'", specifier = ">=2.5.1" },
     { name = "alembic", marker = "extra == 'mlflow'", specifier = ">=1.20.1" },
     { name = "anthropic", extras = ["vertex"], specifier = ">=2.25.0" },
     { name = "bandit", extras = ["toml"], marker = "extra == 'dev'", specifier = ">=1.9.4" },
     { name = "black", marker = "extra == 'dev'", specifier = ">=26.12.0" },
-    { name = "dbus-next", marker = "extra == 'dbus'", specifier = ">=0.2.3" },
     { name = "dbus-next", marker = "extra == 'screenshots'", specifier = ">=0.2.3" },
     { name = "ddgs", specifier = ">=9.16.1" },
     { name = "fastembed", specifier = ">=0.10.0" },
@@ -151,7 +143,7 @@ requires-dist = [
     { name = "watchdog", specifier = ">=7.1.1" },
     { name = "zensical", marker = "extra == 'docs'", specifier = ">=0.1.8,<0.2" },
 ]
-provides-extras = ["mqtt", "dbus", "screenshots", "mlflow", "eval", "docs", "dev"]
+provides-extras = ["screenshots", "mlflow", "eval", "docs", "dev"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -277,18 +269,6 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/a4/78/49b0299da6d54de19fc6fdc6889d50233ac47d192a461624f4fc010fde83/aiohttp-3.14.5-cp315-cp315t-win_amd64.whl", hash = "sha256:0e6f16f5e49c4b8267988c05ab07760d7064cea57d077c3d068d04b0fbb992cb", size = 530957, upload-time = "2026-10-11T01:05:02.23Z" },
     { url = "https://files.pythonhosted.org/packages/21/d4/b0afc936aeb6d2f93157e3408b069ec5d7934429ae7d023de5e0953b1887/aiohttp-3.14.5-cp315-cp315t-win_arm64.whl", hash = "sha256:1aead151c3abbac6b32942e452020cb66d7efc099d253cc6c20f748e926c858b", size = 510408, upload-time = "2026-10-11T01:05:05.362Z" },
     { url = "https://files.pythonhosted.org/packages/68/30/173960c42b05a6c59f7558e4b12a4b0d9ba376cf6aa9bde7f9e08a30ca8d/aiohttp-3.14.5-py3-none-any.whl", hash = "sha256:efc21a454892828368b11c2c780de0ff8bc991f73f6b99c6b66e56205470929b", size = 279517, upload-time = "2026-10-11T01:05:08.523Z" },
-]
-
-[[package]]
-name = "aiomqtt"
-version = "2.5.1"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "paho-mqtt" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/70/44/cfc58272783a11729462dc6df5adbfeabd084f840f609054ac772ae98c19/aiomqtt-2.5.1.tar.gz", hash = "sha256:25a0a47d157e8f158d2da1110ea4786c0615518751e94f7b04976c977a8ff20d", size = 86641, upload-time = "2026-03-05T18:28:56.421Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/01/9e/5089fa596220bf0dc73deeb23db27904e4b3504986caf08571f6f5cb84a8/aiomqtt-2.5.1-py3-none-any.whl", hash = "sha256:fd58c3593160e4d475d90ce911cdfc4239cd64de96b0ba22edf6c86bd7afa278", size = 16051, upload-time = "2026-03-05T18:28:55.14Z" },
 ]
 
 [[package]]
@@ -2439,15 +2419,6 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/c3/75/ffb1dc0ed12352139fb4ca0e3fde4325a23e3d0f3f40efe89717bc4f557b/packaging-26.4.tar.gz", hash = "sha256:c4b671c41ddb9bf26e543c37723610d28fb6bf7affc4da17cf048d419d2c062a", size = 355877, upload-time = "2026-11-23T21:44:11.152Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/ba/7b/5504f91c9c2733f693d7759e50ede5d27119d4da7e5836c46d3b5ff81d56/packaging-26.4-py3-none-any.whl", hash = "sha256:81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2", size = 140049, upload-time = "2026-11-23T21:44:09.531Z" },
-]
-
-[[package]]
-name = "paho-mqtt"
-version = "2.2.0"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/da/66/bba39edaac853235385c59e1e30600cd104b8779164c181780742d8095fc/paho_mqtt-2.2.0.tar.gz", hash = "sha256:bcf706f03f1f49e0fc3ae166dc7b67ee35463496f8bdfd7c9c36181f6ba635c9", size = 133751, upload-time = "2026-11-04T20:10:51.405Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/bf/af/fea4b0ee14cee6149f18d180430a14be0963b9a4fbc7875421a7de75f831/paho_mqtt-2.2.0-py3-none-any.whl", hash = "sha256:3243630f7c2b05f71d1de8c6f59865eb04d3a59ae8c866e92377faed6753db4d", size = 77202, upload-time = "2026-11-04T20:10:50.148Z" },
 ]
 
 [[package]]

@@ -20,10 +20,10 @@ def _make_action(**kwargs) -> ActionDefinition:
 
 def _make_event(**kwargs) -> EventContext:
     defaults = {
-        "source_type": "mqtt",
+        "source_type": "file",
         "event_type": "message",
         "payload": "CPU usage 95%",
-        "metadata": {"topic": "alerts/cpu", "qos": 0},
+        "metadata": {"path": "/tmp/watch/alerts.txt"},
         "timestamp": datetime(2026, 5, 7, 12, 0, 0),
     }
     defaults.update(kwargs)
@@ -42,19 +42,6 @@ class TestActionDefinition:
         action = _make_action(trigger={"type": "schedule", "at": "9:00", "days": "weekdays"})
         assert action.trigger_type == "schedule"
         assert action.is_time_based is True
-
-    def test_construction_mqtt(self):
-        action = _make_action(trigger={"type": "mqtt", "topic": "alerts/#"})
-        assert action.trigger_type == "mqtt"
-        assert action.is_event_based is True
-        assert action.is_time_based is False
-
-    def test_construction_dbus(self):
-        action = _make_action(
-            trigger={"type": "dbus", "interface": "org.freedesktop.UDisks2", "signal": "InterfacesAdded"}
-        )
-        assert action.trigger_type == "dbus"
-        assert action.is_event_based is True
 
     def test_construction_file(self):
         action = _make_action(trigger={"type": "file", "path": "/tmp/watch.txt"})
@@ -121,16 +108,6 @@ class TestActionDefinition:
         action = _make_action(trigger={"type": "schedule", "at": "9:00", "days": "weekdays"})
         action.validate_definition()
 
-    def test_validate_mqtt(self):
-        action = _make_action(trigger={"type": "mqtt", "topic": "alerts/#"})
-        action.validate_definition()
-
-    def test_validate_dbus(self):
-        action = _make_action(
-            trigger={"type": "dbus", "interface": "org.freedesktop.UDisks2", "signal": "InterfacesAdded"}
-        )
-        action.validate_definition()
-
     def test_validate_file(self):
         action = _make_action(trigger={"type": "file", "path": "/tmp/watch.txt"})
         action.validate_definition()
@@ -170,7 +147,7 @@ class TestActionDefinition:
 
     def test_validate_missing_trigger_type(self):
         with pytest.raises(ValueError, match="type"):
-            action = _make_action(trigger={"topic": "alerts/#"})
+            action = _make_action(trigger={"path": "/tmp/watch.txt"})
             action.validate_definition()
 
     def test_validate_unknown_trigger_type(self):
@@ -198,21 +175,6 @@ class TestActionDefinition:
             action = _make_action(trigger={"type": "schedule", "at": "9:00"})
             action.validate_definition()
 
-    def test_validate_mqtt_missing_topic(self):
-        with pytest.raises(ValueError, match="topic"):
-            action = _make_action(trigger={"type": "mqtt"})
-            action.validate_definition()
-
-    def test_validate_dbus_missing_interface(self):
-        with pytest.raises(ValueError, match="interface"):
-            action = _make_action(trigger={"type": "dbus", "signal": "InterfacesAdded"})
-            action.validate_definition()
-
-    def test_validate_dbus_missing_signal(self):
-        with pytest.raises(ValueError, match="signal"):
-            action = _make_action(trigger={"type": "dbus", "interface": "org.freedesktop.UDisks2"})
-            action.validate_definition()
-
     def test_validate_once_missing_at(self):
         with pytest.raises(ValueError, match="at"):
             action = _make_action(trigger={"type": "once"})
@@ -226,14 +188,14 @@ class TestActionDefinition:
     def test_from_dict(self):
         data = {
             "name": "Alert Handler",
-            "trigger": {"type": "mqtt", "topic": "alerts/#"},
+            "trigger": {"type": "file", "path": "/tmp/watch/alerts.txt"},
             "prompt": "Handle alert",
             "enabled": True,
             "notify": True,
         }
         action = ActionDefinition.from_dict(data)
         assert action.name == "Alert Handler"
-        assert action.trigger_type == "mqtt"
+        assert action.trigger_type == "file"
         assert action.notify is True
 
     def test_from_dict_defaults(self):
@@ -293,106 +255,34 @@ class TestTriggerMatcher:
             },
         )
 
-    def test_mqtt_source_match(self):
+    def test_source_type_mismatch(self):
         matcher = TriggerMatcher()
-        event = _make_event()
-        trigger = {"type": "mqtt", "topic": "alerts/cpu"}
-        assert matcher.matches(event, trigger) is True
-
-    def test_mqtt_source_mismatch(self):
-        matcher = TriggerMatcher()
-        event = _make_event(source_type="dbus")
-        trigger = {"type": "mqtt", "topic": "alerts/#"}
-        assert matcher.matches(event, trigger) is False
-
-    def test_mqtt_topic_exact_match(self):
-        matcher = TriggerMatcher()
-        event = _make_event(metadata={"topic": "alerts/cpu"})
-        trigger = {"type": "mqtt", "topic": "alerts/cpu"}
-        assert matcher.matches(event, trigger) is True
-
-    def test_mqtt_topic_no_match(self):
-        matcher = TriggerMatcher()
-        event = _make_event(metadata={"topic": "status/ok"})
-        trigger = {"type": "mqtt", "topic": "alerts/cpu"}
-        assert matcher.matches(event, trigger) is False
-
-    def test_mqtt_topic_wildcard_hash(self):
-        matcher = TriggerMatcher()
-        event = _make_event(metadata={"topic": "alerts/cpu/server42"})
-        trigger = {"type": "mqtt", "topic": "alerts/#"}
-        assert matcher.matches(event, trigger) is True
-
-    def test_mqtt_topic_wildcard_plus(self):
-        matcher = TriggerMatcher()
-        event = _make_event(metadata={"topic": "alerts/cpu"})
-        trigger = {"type": "mqtt", "topic": "alerts/+"}
-        assert matcher.matches(event, trigger) is True
-
-    def test_mqtt_topic_wildcard_plus_no_match_deeper(self):
-        matcher = TriggerMatcher()
-        event = _make_event(metadata={"topic": "alerts/cpu/high"})
-        trigger = {"type": "mqtt", "topic": "alerts/+"}
-        assert matcher.matches(event, trigger) is False
-
-    def test_dbus_match(self):
-        matcher = TriggerMatcher()
-        event = _make_event(
-            source_type="dbus",
-            metadata={"interface": "org.freedesktop.UDisks2", "signal": "InterfacesAdded", "path": "/org/fd/UDisks2"},
-        )
-        trigger = {"type": "dbus", "interface": "org.freedesktop.UDisks2", "signal": "InterfacesAdded"}
-        assert matcher.matches(event, trigger) is True
-
-    def test_dbus_mismatch_signal(self):
-        matcher = TriggerMatcher()
-        event = _make_event(
-            source_type="dbus",
-            metadata={"interface": "org.freedesktop.UDisks2", "signal": "InterfacesRemoved"},
-        )
-        trigger = {"type": "dbus", "interface": "org.freedesktop.UDisks2", "signal": "InterfacesAdded"}
-        assert matcher.matches(event, trigger) is False
-
-    def test_dbus_path_filter_match(self):
-        matcher = TriggerMatcher()
-        event = _make_event(
-            source_type="dbus",
-            metadata={"interface": "org.fd.UDisks2", "signal": "Added", "path": "/org/fd/UDisks2"},
-        )
-        trigger = {"type": "dbus", "interface": "org.fd.UDisks2", "signal": "Added", "path": "/org/fd/UDisks2"}
-        assert matcher.matches(event, trigger) is True
-
-    def test_dbus_path_filter_mismatch(self):
-        matcher = TriggerMatcher()
-        event = _make_event(
-            source_type="dbus",
-            metadata={"interface": "org.fd.UDisks2", "signal": "Added", "path": "/wrong"},
-        )
-        trigger = {"type": "dbus", "interface": "org.fd.UDisks2", "signal": "Added", "path": "/org/fd/UDisks2"}
+        event = _make_event(source_type="mcp")
+        trigger = {"type": "file", "path": "/tmp/watch/alerts.txt"}
         assert matcher.matches(event, trigger) is False
 
     def test_payload_contains(self):
         matcher = TriggerMatcher()
         event = _make_event(payload="CRITICAL: CPU usage 95%")
-        trigger = {"type": "mqtt", "topic": "alerts/cpu", "payload_contains": "CRITICAL"}
+        trigger = {"type": "file", "path": "/tmp/watch/alerts.txt", "payload_contains": "CRITICAL"}
         assert matcher.matches(event, trigger) is True
 
     def test_payload_contains_no_match(self):
         matcher = TriggerMatcher()
         event = _make_event(payload="INFO: CPU usage 50%")
-        trigger = {"type": "mqtt", "topic": "alerts/cpu", "payload_contains": "CRITICAL"}
+        trigger = {"type": "file", "path": "/tmp/watch/alerts.txt", "payload_contains": "CRITICAL"}
         assert matcher.matches(event, trigger) is False
 
     def test_payload_regex(self):
         matcher = TriggerMatcher()
         event = _make_event(payload="ERROR: disk usage 95%")
-        trigger = {"type": "mqtt", "topic": "alerts/cpu", "payload_regex": r".*\d{2}%$"}
+        trigger = {"type": "file", "path": "/tmp/watch/alerts.txt", "payload_regex": r".*\d{2}%$"}
         assert matcher.matches(event, trigger) is True
 
     def test_payload_regex_no_match(self):
         matcher = TriggerMatcher()
         event = _make_event(payload="all clear")
-        trigger = {"type": "mqtt", "topic": "alerts/cpu", "payload_regex": r"ERROR.*"}
+        trigger = {"type": "file", "path": "/tmp/watch/alerts.txt", "payload_regex": r"ERROR.*"}
         assert matcher.matches(event, trigger) is False
 
     def test_file_match_exact(self):
@@ -421,7 +311,7 @@ class TestTriggerMatcher:
 
     def test_file_source_mismatch(self):
         matcher = TriggerMatcher()
-        event = _make_event(source_type="mqtt", metadata={"topic": "alerts/cpu"})
+        event = _make_event(source_type="mcp", metadata={"server": "agentmail"})
         trigger = {"type": "file", "path": "/tmp/config.json"}
         assert matcher.matches(event, trigger) is False
 
