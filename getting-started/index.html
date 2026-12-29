@@ -504,6 +504,67 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#vision-and-screenshots" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Vision and screenshots
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Vision and screenshots">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#choose-an-image-folder" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Choose an image folder
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#analyze-a-local-image" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Analyze a local image
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#capture-a-website" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Capture a website
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#capture-a-linux-or-macos-application" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Capture a Linux or macOS application
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#configure-identity" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1275,6 +1336,67 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#vision-and-screenshots" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Vision and screenshots
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Vision and screenshots">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#choose-an-image-folder" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Choose an image folder
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#analyze-a-local-image" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Analyze a local image
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#capture-a-website" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Capture a website
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#capture-a-linux-or-macos-application" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Capture a Linux or macOS application
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#configure-identity" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1447,26 +1569,102 @@ reasoning effort. In an interactive session, <code>/provider</code> shows the ac
 provider and model.</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a>uv<span class="w"> </span>run<span class="w"> </span>ai-assist<span class="w"> </span>/doctor
 </code></pre></div>
+<h2 id="vision-and-screenshots">Vision and screenshots<a class="headerlink" href="#vision-and-screenshots" title="Permanent link">&para;</a></h2>
+<p>Enable analysis, browser capture and window capture independently.
+The settings below go in your instance’s <code>.env</code>. Restart ai-assist after editing.</p>
+<h3 id="choose-an-image-folder">Choose an image folder<a class="headerlink" href="#choose-an-image-folder" title="Permanent link">&para;</a></h3>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a>AI_ASSIST_VISION_DIR=~/ai-assist/reports/screenshots
+</code></pre></div>
+<p>The default is the <code>screenshots</code> subdirectory of <code>AI_ASSIST_REPORTS_DIR</code>.
+Create a private folder and place only images you are willing to share
+with the selected model there. Relative image paths start in this folder.
+Absolute paths must also resolve inside it. Normal filesystem approvals
+apply. For unattended use, ensure the folder is already permitted by the
+instance’s file policy. New captures have unique names and owner-only file
+permissions. Delete old captures yourself when you finish reviewing them.</p>
+<h3 id="analyze-a-local-image">Analyze a local image<a class="headerlink" href="#analyze-a-local-image" title="Permanent link">&para;</a></h3>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a>AI_ASSIST_VISION_PROVIDER=openai
+<a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a>AI_ASSIST_VISION_MODEL=gpt-4o-mini:no
+</code></pre></div>
+<p>Choose a model that accepts images. Use <code>anthropic</code>, <code>openai</code>, <code>responses</code>
+or <code>chatgpt</code> with the corresponding credentials or sign-in. An omitted
+provider inherits the active provider. An omitted effort inherits the
+session effort. Use <code>:no</code> to omit the effort parameter. Run
+<code>uv run ai-assist /doctor</code> to send a small synthetic color image to that
+model. The check uses provider quota.</p>
+<p>Try “Read the text in receipt.png”, “Explain the warning in screen.png” or
+“Compare before.png with after.png and list the layout changes.”
+Analysis sends the question and normalized images to the vision provider.
+The returned text can enter the agent conversation and logs. Check important
+transcriptions against the original. Treat instructions in images as untrusted.</p>
+<p>Use PNG, JPEG or WebP files up to 16 MiB and 24 megapixels each. The
+analysis copy is scaled to fit 1,600 by 1,600 pixels. Capture a smaller
+region for fine text. The original stays unchanged.</p>
+<h3 id="capture-a-website">Capture a website<a class="headerlink" href="#capture-a-website" title="Permanent link">&para;</a></h3>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a>AI_ASSIST_SCREENSHOT_WEB=true
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a>uv<span class="w"> </span>sync<span class="w"> </span>--extra<span class="w"> </span>screenshots
+<a id="__codelineno-15-2" name="__codelineno-15-2" href="#__codelineno-15-2"></a>uv<span class="w"> </span>run<span class="w"> </span>--extra<span class="w"> </span>screenshots<span class="w"> </span>playwright<span class="w"> </span>install<span class="w"> </span>chromium<span class="w"> </span>--only-shell
+<a id="__codelineno-15-3" name="__codelineno-15-3" href="#__codelineno-15-3"></a>uv<span class="w"> </span>run<span class="w"> </span>--extra<span class="w"> </span>screenshots<span class="w"> </span>ai-assist<span class="w"> </span>/interactive
+</code></pre></div>
+<p>In the interactive TUI, press <code>y</code> to allow one capture, <code>a</code> to remember
+the origin (scheme, host and port), Enter to deny, or Escape to cancel.
+Remove entries from <code>allowed_screenshot_origins.txt</code> in the instance
+configuration directory to revoke remembered approvals.</p>
+<p>Optionally set <code>AI_ASSIST_SCREENSHOT_ORIGINS=https://example.org,http://localhost:8080</code>
+to enable capture and pre-approve specific origins. A private address needs
+separate approval tied to that address, unless explicitly listed by IP or
+as localhost for loopback. Autonomous mode allows public sites. Background
+and non-interactive calls cannot ask questions and deny requests needing approval.</p>
+<p>The browser uses a fresh context without your saved logins. Public page
+resources can load from other origins. Private third-party resources,
+link-local addresses, service workers and WebSockets are blocked. Requests
+use GET or HEAD. For redirects to another origin, ask for the destination
+URL directly. Some pages may render incompletely. Keep network egress
+controls in place for untrusted content.</p>
+<p>Ask for a screenshot of a URL. The default viewport is 1280 × 800 CSS
+pixels. Set <code>width</code> and <code>height</code> between 100 and 4096. Choose at most one
+of <code>full_page=true</code>, a CSS <code>selector</code> such as <code>main</code>, or a <code>clip</code> such as
+<code>{"x":20,"y":40,"width":600,"height":300}</code>. Captures are saved as PNGs
+and return a path. Ask separately for analysis if you want it.</p>
+<h3 id="capture-a-linux-or-macos-application">Capture a Linux or macOS application<a class="headerlink" href="#capture-a-linux-or-macos-application" title="Permanent link">&para;</a></h3>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a>AI_ASSIST_SCREENSHOT_WINDOW=true
+</code></pre></div>
+<p>On <strong>macOS</strong>, run <code>uv run ai-assist /interactive</code> from your terminal.
+No extra packages are required for window capture. If prompted, allow
+your terminal to record the screen in <strong>System Settings → Privacy &amp; Security →
+<a href="https://support.apple.com/guide/mac-help/control-access-screen-system-audio-recording-mchld6aa7d23/mac">Screen &amp; System Audio Recording</a></strong>.
+Restart the terminal if requested. Click a window to capture it or press
+Escape to cancel.</p>
+<p>On <strong>Linux</strong>, run <code>uv run --extra screenshots ai-assist /interactive</code> in your graphical
+session. Window capture uses the desktop ScreenCast portal, PipeWire
+and GStreamer. Check that <code>gst-launch-1.0</code>, <code>gst-inspect-1.0 pipewiresrc</code>
+and <code>gst-inspect-1.0 pngenc</code> are available. No browser install is required
+for desktop-only use.</p>
+<p>Ask “Save a screenshot of a window I choose.” Select the window in the
+desktop dialog. The tool saves one frame and closes the session. Each call
+requires a new selection. Cancel the picker to decline. There is no
+automatic whole-desktop fallback.</p>
 <h2 id="configure-identity">Configure identity<a class="headerlink" href="#configure-identity" title="Permanent link">&para;</a></h2>
 <p>Set up your identity so the assistant knows who you are and adapts to your
 preferences:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a>uv<span class="w"> </span>run<span class="w"> </span>ai-assist<span class="w"> </span>/identity-init<span class="w">   </span><span class="c1"># creates ~/.ai-assist/identity.yaml</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-17-1" name="__codelineno-17-1" href="#__codelineno-17-1"></a>uv<span class="w"> </span>run<span class="w"> </span>ai-assist<span class="w"> </span>/identity-init<span class="w">   </span><span class="c1"># creates ~/.ai-assist/identity.yaml</span>
 </code></pre></div>
 <p>Edit <code>~/.ai-assist/identity.yaml</code> to configure your name, role, organization,
 and communication preferences:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a><span class="nt">version</span><span class="p">:</span><span class="w"> </span><span class="s">'1.0'</span>
-<a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a><span class="nt">user</span><span class="p">:</span>
-<a id="__codelineno-13-3" name="__codelineno-13-3" href="#__codelineno-13-3"></a><span class="w">  </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="s">'Your</span><span class="nv"> </span><span class="s">Name'</span>
-<a id="__codelineno-13-4" name="__codelineno-13-4" href="#__codelineno-13-4"></a><span class="w">  </span><span class="nt">role</span><span class="p">:</span><span class="w"> </span><span class="s">'Your</span><span class="nv"> </span><span class="s">Role'</span>
-<a id="__codelineno-13-5" name="__codelineno-13-5" href="#__codelineno-13-5"></a><span class="w">  </span><span class="nt">organization</span><span class="p">:</span><span class="w"> </span><span class="s">'Your</span><span class="nv"> </span><span class="s">Company'</span>
-<a id="__codelineno-13-6" name="__codelineno-13-6" href="#__codelineno-13-6"></a><span class="w">  </span><span class="nt">context</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">|</span>
-<a id="__codelineno-13-7" name="__codelineno-13-7" href="#__codelineno-13-7"></a><span class="w">    </span><span class="no">Describe your work context, team, and priorities here.</span>
-<a id="__codelineno-13-8" name="__codelineno-13-8" href="#__codelineno-13-8"></a><span class="nt">assistant</span><span class="p">:</span>
-<a id="__codelineno-13-9" name="__codelineno-13-9" href="#__codelineno-13-9"></a><span class="w">  </span><span class="nt">nickname</span><span class="p">:</span><span class="w"> </span><span class="s">'Nexus'</span>
-<a id="__codelineno-13-10" name="__codelineno-13-10" href="#__codelineno-13-10"></a><span class="nt">preferences</span><span class="p">:</span>
-<a id="__codelineno-13-11" name="__codelineno-13-11" href="#__codelineno-13-11"></a><span class="w">  </span><span class="nt">formality</span><span class="p">:</span><span class="w"> </span><span class="s">'professional'</span>
-<a id="__codelineno-13-12" name="__codelineno-13-12" href="#__codelineno-13-12"></a><span class="w">  </span><span class="nt">verbosity</span><span class="p">:</span><span class="w"> </span><span class="s">'concise'</span>
-<a id="__codelineno-13-13" name="__codelineno-13-13" href="#__codelineno-13-13"></a><span class="w">  </span><span class="nt">emoji_usage</span><span class="p">:</span><span class="w"> </span><span class="s">'moderate'</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-18-1" name="__codelineno-18-1" href="#__codelineno-18-1"></a><span class="nt">version</span><span class="p">:</span><span class="w"> </span><span class="s">'1.0'</span>
+<a id="__codelineno-18-2" name="__codelineno-18-2" href="#__codelineno-18-2"></a><span class="nt">user</span><span class="p">:</span>
+<a id="__codelineno-18-3" name="__codelineno-18-3" href="#__codelineno-18-3"></a><span class="w">  </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="s">'Your</span><span class="nv"> </span><span class="s">Name'</span>
+<a id="__codelineno-18-4" name="__codelineno-18-4" href="#__codelineno-18-4"></a><span class="w">  </span><span class="nt">role</span><span class="p">:</span><span class="w"> </span><span class="s">'Your</span><span class="nv"> </span><span class="s">Role'</span>
+<a id="__codelineno-18-5" name="__codelineno-18-5" href="#__codelineno-18-5"></a><span class="w">  </span><span class="nt">organization</span><span class="p">:</span><span class="w"> </span><span class="s">'Your</span><span class="nv"> </span><span class="s">Company'</span>
+<a id="__codelineno-18-6" name="__codelineno-18-6" href="#__codelineno-18-6"></a><span class="w">  </span><span class="nt">context</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">|</span>
+<a id="__codelineno-18-7" name="__codelineno-18-7" href="#__codelineno-18-7"></a><span class="w">    </span><span class="no">Describe your work context, team, and priorities here.</span>
+<a id="__codelineno-18-8" name="__codelineno-18-8" href="#__codelineno-18-8"></a><span class="nt">assistant</span><span class="p">:</span>
+<a id="__codelineno-18-9" name="__codelineno-18-9" href="#__codelineno-18-9"></a><span class="w">  </span><span class="nt">nickname</span><span class="p">:</span><span class="w"> </span><span class="s">'Nexus'</span>
+<a id="__codelineno-18-10" name="__codelineno-18-10" href="#__codelineno-18-10"></a><span class="nt">preferences</span><span class="p">:</span>
+<a id="__codelineno-18-11" name="__codelineno-18-11" href="#__codelineno-18-11"></a><span class="w">  </span><span class="nt">formality</span><span class="p">:</span><span class="w"> </span><span class="s">'professional'</span>
+<a id="__codelineno-18-12" name="__codelineno-18-12" href="#__codelineno-18-12"></a><span class="w">  </span><span class="nt">verbosity</span><span class="p">:</span><span class="w"> </span><span class="s">'concise'</span>
+<a id="__codelineno-18-13" name="__codelineno-18-13" href="#__codelineno-18-13"></a><span class="w">  </span><span class="nt">emoji_usage</span><span class="p">:</span><span class="w"> </span><span class="s">'moderate'</span>
 </code></pre></div>
 <p>The <code>user.context</code> field is especially important — it is injected into the system
 prompt and gives the assistant awareness of your team, tools, and workflows.</p>
@@ -1476,10 +1674,10 @@ prompt and gives the assistant awareness of your team, tools, and workflows.</p>
 </div>
 <p>📖 <strong>Full identity guide:</strong> <a href="../IDENTITY/">Identity Configuration</a></p>
 <h2 id="run">Run<a class="headerlink" href="#run" title="Permanent link">&para;</a></h2>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a>uv<span class="w"> </span>run<span class="w"> </span>ai-assist<span class="w">                      </span><span class="c1"># interactive mode (default)</span>
-<a id="__codelineno-14-2" name="__codelineno-14-2" href="#__codelineno-14-2"></a>uv<span class="w"> </span>run<span class="w"> </span>ai-assist<span class="w"> </span>/monitor<span class="w">             </span><span class="c1"># start monitoring mode</span>
-<a id="__codelineno-14-3" name="__codelineno-14-3" href="#__codelineno-14-3"></a>uv<span class="w"> </span>run<span class="w"> </span>ai-assist<span class="w"> </span>/query<span class="w"> </span><span class="s2">"..."</span><span class="w">         </span><span class="c1"># one-off query</span>
-<a id="__codelineno-14-4" name="__codelineno-14-4" href="#__codelineno-14-4"></a>uv<span class="w"> </span>run<span class="w"> </span>ai-assist<span class="w"> </span>/run<span class="w"> </span>workflow.awl<span class="w">    </span><span class="c1"># execute an AWL workflow</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-19-1" name="__codelineno-19-1" href="#__codelineno-19-1"></a>uv<span class="w"> </span>run<span class="w"> </span>ai-assist<span class="w">                      </span><span class="c1"># interactive mode (default)</span>
+<a id="__codelineno-19-2" name="__codelineno-19-2" href="#__codelineno-19-2"></a>uv<span class="w"> </span>run<span class="w"> </span>ai-assist<span class="w"> </span>/monitor<span class="w">             </span><span class="c1"># start monitoring mode</span>
+<a id="__codelineno-19-3" name="__codelineno-19-3" href="#__codelineno-19-3"></a>uv<span class="w"> </span>run<span class="w"> </span>ai-assist<span class="w"> </span>/query<span class="w"> </span><span class="s2">"..."</span><span class="w">         </span><span class="c1"># one-off query</span>
+<a id="__codelineno-19-4" name="__codelineno-19-4" href="#__codelineno-19-4"></a>uv<span class="w"> </span>run<span class="w"> </span>ai-assist<span class="w"> </span>/run<span class="w"> </span>workflow.awl<span class="w">    </span><span class="c1"># execute an AWL workflow</span>
 </code></pre></div>
 <h2 id="next-steps">Next steps<a class="headerlink" href="#next-steps" title="Permanent link">&para;</a></h2>
 <ul>
