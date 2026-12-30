@@ -84,6 +84,7 @@ from .tool_result_router import (
     ToolResultRouter,
     _extract_data_items,  # noqa: F401  (re-exported for tests)
     _resolve_dotpath,  # noqa: F401  (re-exported for tests)
+    mcp_result_text,
 )
 from .transform_tools import TransformTools
 from .vision_tools import VisionTools
@@ -217,6 +218,10 @@ _META_PARAM_SCHEMAS = {
         ),
     },
 }
+
+
+def _is_tool_error(result: object) -> bool:
+    return isinstance(result, str) and result.startswith("Error:")
 
 
 def _meta_params_for_tool(tool_name: str, jq_available: bool) -> list[str]:
@@ -3067,7 +3072,7 @@ class AiAssistAgent:
             if self._is_write_tool(name):
                 # Reads cached before this write may no longer be accurate
                 self._tool_result_cache.clear()
-            elif not repeatable:
+            elif not repeatable and not _is_tool_error(result):
                 self._tool_result_cache[sig] = result
             return result
 
@@ -3081,7 +3086,7 @@ class AiAssistAgent:
         tool_results: list[dict[str, Any]] = []
         loop_detected = False
         for block, (name, arguments, _), sig, result in zip(tool_blocks, calls, signatures, results, strict=False):
-            is_error = isinstance(result, str) and result.startswith("Error:")
+            is_error = _is_tool_error(result)
             # All tool output is data, not instructions: mark it with per-call markers
             path = arguments.get("path") if isinstance(arguments, dict) else None
             label = f"{name} path={path}" if path else name
@@ -3348,7 +3353,7 @@ class AiAssistAgent:
                     }
                 )
 
-                is_success = not (isinstance(result_text, str) and result_text.startswith("Error:"))
+                is_success = not _is_tool_error(result_text)
                 self._audit_tool_call(
                     tool_name,
                     arguments,
@@ -3384,7 +3389,7 @@ class AiAssistAgent:
                 return summary
             except Exception:
                 logger.exception("Error collecting paginated results for %s", tool_name)
-                error_msg = f"Error collecting paginated results for {tool_name}"
+                error_msg = f"Error: collecting paginated results for {tool_name} failed"
                 self._audit_tool_call(tool_name, arguments, error_msg, success=False)
                 return error_msg
 
@@ -3393,10 +3398,8 @@ class AiAssistAgent:
         try:
             result = await session.call_tool(original_tool_name, arguments)
 
-            result_text = ""
-            if result.content:
-                result_text = "\n".join([item.text if hasattr(item, "text") else str(item) for item in result.content])
-            else:
+            result_text = mcp_result_text(result)
+            if not result.content and not result_text:
                 result_text = "Tool executed successfully with no output"
             result_text = self.redactor.redact(result_text)
 
@@ -3450,7 +3453,8 @@ class AiAssistAgent:
 
             return result_text
         except Exception as e:
-            error_msg = f"Error executing tool {original_tool_name}: {str(e)}"
+            logger.exception("MCP tool %s failed", tool_name)
+            error_msg = self.redactor.redact(f"Error: executing tool {original_tool_name}: {e}")
             self._audit_tool_call(tool_name, arguments, error_msg, success=False)
             return error_msg
 

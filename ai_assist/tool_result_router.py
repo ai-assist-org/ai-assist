@@ -5,9 +5,27 @@ import logging
 from pathlib import Path
 from typing import Any
 
+from mcp.types import CallToolResult
+
 from .report_tools import SUPPORTED_FORMATS
 
 logger = logging.getLogger(__name__)
+
+
+def mcp_result_text(result: CallToolResult) -> str:
+    """Use structured data for successful calls and the server's explanation for errors."""
+    text = "\n".join(item.text if hasattr(item, "text") else str(item) for item in result.content or [])
+    if result.is_error is True and text:
+        return text
+    data = getattr(result, "structured_content", None)
+    if isinstance(data, dict):
+        # FastMCP can wrap an existing string result, including serialized JSON.
+        if text and data == {"result": text}:
+            return text
+        return json.dumps(data, ensure_ascii=False)
+    if result.is_error is True:
+        return "No error details provided"
+    return text
 
 
 def _resolve_dotpath(data: dict, path: str) -> Any:
@@ -164,18 +182,22 @@ class ToolResultRouter:
         """Auto-paginate an MCP tool and collect all results into a report."""
         name, fmt, max_items = self.parse_collect_param(collect_param)
 
+        def save_page(content: str, first: bool) -> str | None:
+            write = self.report_tools._write_report if first else self.report_tools._append_to_report
+            message = write(name, content, fmt=fmt)
+            return message if message.startswith("Error:") else None
+
         server_config = self.config.mcp_servers.get(server_name)
         pagination = server_config.pagination if server_config else None
 
         if not pagination:
             session = self.sessions[server_name]
             result = await session.call_tool(original_tool_name, arguments)
-            result_text = (
-                "\n".join(item.text if hasattr(item, "text") else str(item) for item in (result.content or [])) or ""
-            )
+            result_text = self._agent.redactor.redact(mcp_result_text(result))
             if result.is_error is True:
                 return f"Error: {original_tool_name} failed: {result_text}"
-            self.report_tools._write_report(name, result_text, fmt=fmt)
+            if error := save_page(result_text, True):
+                return error
             return f"Collected results to report '{name}' (1 page, no pagination config for server '{server_name}')"
 
         # Apply per-tool overrides
@@ -199,19 +221,15 @@ class ToolResultRouter:
 
         while page_count < max_pages:
             result = await session.call_tool(original_tool_name, dict(arguments))
-            result_text = (
-                "\n".join(item.text if hasattr(item, "text") else str(item) for item in (result.content or [])) or ""
-            )
+            result_text = self._agent.redactor.redact(mcp_result_text(result))
             if result.is_error is True:
                 return f"Error: {original_tool_name} failed: {result_text}"
 
             try:
                 data = json.loads(result_text)
             except json.JSONDecodeError:
-                if is_first_page:
-                    self.report_tools._write_report(name, result_text, fmt=fmt)
-                else:
-                    self.report_tools._append_to_report(name, result_text, fmt=fmt)
+                if error := save_page(result_text, is_first_page):
+                    return error
                 page_count += 1
                 break
 
@@ -222,8 +240,8 @@ class ToolResultRouter:
 
             items = _extract_data_items(data, data_field)
             if not items:
-                if is_first_page:
-                    self.report_tools._write_report(name, "", fmt=fmt)
+                if is_first_page and (error := save_page("", True)):
+                    return error
                 break
 
             if max_items is not None:
@@ -237,10 +255,8 @@ class ToolResultRouter:
             else:
                 content = json.dumps(items, indent=2)
 
-            if is_first_page:
-                self.report_tools._write_report(name, content, fmt=fmt)
-            else:
-                self.report_tools._append_to_report(name, content, fmt=fmt)
+            if error := save_page(content, is_first_page):
+                return error
 
             total_collected += len(items)
             page_count += 1

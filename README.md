@@ -1188,6 +1188,11 @@ Search priority: Tavily > Brave > Exa > Perplexity > SearXNG > DuckDuckGo. Fetch
 
 ### MCP Server Tools
 
+When an MCP server returns structured data, ai-assist uses it for answers,
+`jq` filters and reports. Text-only servers continue to work. Failed reads
+are excluded from the query cache, so asking the agent to retry within the
+same query reaches the server again. Repeated-call limits still apply.
+
 All tools from configured MCP servers are automatically available. Configure servers in `~/.ai-assist/mcp_servers.yaml`:
 
 ```yaml
