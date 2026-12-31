@@ -91,7 +91,9 @@ class SystemPromptBuilder:
         identity_prompt = agent.identity.get_system_prompt(include_datetime=False)
 
         # Add skills section
-        skills_section = agent.skills_manager.get_system_prompt_section()
+        skills_section = agent.skills_manager.get_system_prompt_section(
+            script_execution_enabled=agent.config.allow_skill_script_execution
+        )
 
         prompt = identity_prompt
         if skills_section:

@@ -270,7 +270,7 @@ class SkillsManager:
 
         return "\n".join(lines)
 
-    def get_system_prompt_section(self) -> str:
+    def get_system_prompt_section(self, *, script_execution_enabled: bool = False) -> str:
         """Generate system prompt with installed skills summary (progressive disclosure)."""
         if not self.loaded_skills:
             return ""
@@ -279,7 +279,9 @@ class SkillsManager:
         sections.append("You have access to the following specialized skills:\n")
 
         for skill_name, content in self.loaded_skills.items():
-            if content.scripts:
+            if not script_execution_enabled:
+                sections.append(f"- **{skill_name}**: {content.metadata.description}")
+            elif content.scripts:
                 script_names = ", ".join(sorted(content.scripts.keys()))
                 sections.append(f"- **{skill_name}** (scripts: {script_names}): {content.metadata.description}")
             else:
@@ -287,8 +289,11 @@ class SkillsManager:
 
         sections.append("\nFor detailed skill instructions, call introspection__get_skill_help " "with the skill name.")
         sections.append(
-            "Only use execute_skill_script for skills that have scripts listed above. "
+            "Only use internal__execute_skill_script for skills that have scripts listed above. "
             "For docs-only skills, use execute_command instead."
+            if script_execution_enabled
+            else "Skill script execution is disabled. Do not run bundled scripts, even through the shell. "
+            "If a task requires one, explain the limitation to the user."
         )
 
         return "\n".join(sections)

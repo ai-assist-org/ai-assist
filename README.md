@@ -404,6 +404,8 @@ You> /skill/install /path/to/my-skill@main
 
 Skills can include executable scripts in a `scripts/` directory. **Script execution is disabled by default for security.**
 
+When disabled, skill instructions remain available, but the assistant is told to skip bundled scripts, including through the shell.
+
 **Enable script execution:**
 ```bash
 export AI_ASSIST_ALLOW_SCRIPT_EXECUTION=true

@@ -7,6 +7,13 @@ pointers, not prose.
 
 ## Commands
 
+Run checks sequentially. Wait for `make test` to finish before starting
+pre-commit, which runs pytest again. Limit pytest to two workers for both
+commands with `export PYTEST_XDIST_AUTO_NUM_WORKERS=2`.
+On Linux with a systemd user session, prefix each command with
+`systemd-run --user --scope -p MemoryMax=8G -p CPUQuota=200%` to cap the
+entire process tree.
+
 | Task | Command |
 |---|---|
 | All tests (no integration) | `make test` |
@@ -123,7 +130,7 @@ The full tree is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#code-map).
 
 - Skill script execution is off by default (needs
   `AI_ASSIST_ALLOW_SCRIPT_EXECUTION=true`); per-skill env vars need an
-  allowlist.
+  allowlist. Only advertise bundled scripts when execution is enabled.
 - Background tasks cannot start other background tasks, and their confirmation
   prompts are auto-denied.
 - The sandbox ai-assist container never sees MCP server credentials.
