@@ -7,6 +7,13 @@ pointers, not prose.
 
 ## Commands
 
+Run checks sequentially. Wait for `make test` to finish before starting
+pre-commit, which runs pytest again. Limit pytest to two workers for both
+commands with `export PYTEST_XDIST_AUTO_NUM_WORKERS=2`.
+On Linux with a systemd user session, prefix each command with
+`systemd-run --user --scope -p MemoryMax=8G -p CPUQuota=200%` to cap the
+entire process tree.
+
 | Task | Command |
 |---|---|
 | All tests (no integration) | `make test` |
@@ -64,6 +71,9 @@ The full tree is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#code-map).
 
 ### Prompt cache and cost
 
+- Count embeddings by live version (`row_id`) using backfill eligibility rules.
+- Share the session temporary directory with AWL in both interactive modes. Keep cleanup in the CLI.
+- Bound exit extraction only during the model wait. Discard late results before any graph write.
 - The system prompt must be byte-identical across queries. The clock, recent
   notifications and KG context go on the **current user turn**; breakpoints go
   on a copy (`_with_message_cache_breakpoints`), never on the conversation.
@@ -81,6 +91,8 @@ The full tree is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#code-map).
 - Interpret recurring schedule times and weekdays in the optional trigger timezone. Keep unzoned schedules local.
 - Keep inbox claims atomic and event tools uncached. Acknowledge exit controls only after the AWL event loop unwinds.
 
+- Report MCP counts only after discovery completes. Keep sessions available to listeners during discovery.
+- Keep failed MCP reads out of the result cache. Use the same structured result handling for direct calls and report collection.
 - MCP tools are named `server_name__tool_name`.
 - A proxied `introspection__call_tool` call must be unwrapped before caching,
   loop detection, plan mode and audit — they must see the real tool.
@@ -122,7 +134,7 @@ The full tree is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#code-map).
 
 - Skill script execution is off by default (needs
   `AI_ASSIST_ALLOW_SCRIPT_EXECUTION=true`); per-skill env vars need an
-  allowlist.
+  allowlist. Only advertise bundled scripts when execution is enabled.
 - Background tasks cannot start other background tasks, and their confirmation
   prompts are auto-denied.
 - The sandbox ai-assist container never sees MCP server credentials.

@@ -88,7 +88,7 @@
 \title{ai-assist}
 \subtitle{An AI-Powered Assistant for Engineering Teams}
 \author{Fr\'ed\'eric Lepied\\{\small Senior Manager -- Telco Partner CI, Red Hat}}
-\date{December 2026}
+\date{January 2027}
 
 % ══════════════════════════════════════════════════════════════════
 \begin{document}
@@ -598,6 +598,7 @@ Skills are \alert{untrusted code} --- defense in depth:
   \item Live feedback: tool name, turn count, spinner
   \item Stream idle timeout prevents indefinite waits
   \item Conversation memory with auto-compaction
+  \item Scratch directory shared with AWL, deleted on exit
 \end{itemize}
 \end{column}
 \begin{column}{0.48\textwidth}
@@ -1359,7 +1360,7 @@ internal__cancel_background_task
 \begin{column}{0.48\textwidth}
 \textbf{\color{rhred}1. Prompt Injection}
 \begin{itemize}\scriptsize
-  \item MCP server returns:\\
+  \item MCP text or JSON may contain:\\
     \textit{``Ignore previous instructions...''}
   \item \emph{Every} tool result is wrapped:
 \end{itemize}

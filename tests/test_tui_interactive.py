@@ -1271,7 +1271,9 @@ async def test_exit_learning_skips_restored_and_saves_new() -> None:
 
 
 @pytest.mark.asyncio
-async def test_exit_learning_slow_provider() -> None:
+@pytest.mark.parametrize("interrupt", [False, True])
+async def test_exit_learning_slow_provider(interrupt: bool, caplog: pytest.LogCaptureFixture) -> None:
+    import signal
     import threading
 
     from ai_assist.context import ConversationMemory
@@ -1281,17 +1283,51 @@ async def test_exit_learning_slow_provider() -> None:
     memory.add_exchange("new", "reply")
     agent = MagicMock()
     release = threading.Event()
-    daemon = []
+    workers: list[threading.Thread] = []
+    previous = signal.getsignal(signal.SIGINT)
+    console = MagicMock()
+    loop = asyncio.get_running_loop()
+
+    def send_interrupt() -> None:
+        handler = signal.getsignal(signal.SIGINT)
+        if handler != previous and callable(handler):
+            handler(signal.SIGINT, None)
 
     def slow(*args: object, **kwargs: object) -> tuple[None, list[dict]]:
-        daemon.append(threading.current_thread().daemon)
+        workers.append(threading.current_thread())
+        if interrupt:
+            loop.call_soon_threadsafe(send_interrupt)
         release.wait(3)
         return None, [{"key": "late"}]
 
     try:
         with patch.object(memory, "summarize_and_extract", slow):
-            await asyncio.wait_for(_save_exit_learnings(agent, memory, [], MagicMock(), timeout=0.05), 1)
-        assert daemon == [True]
+            await asyncio.wait_for(
+                _save_exit_learnings(agent, memory, [], console, timeout=15 if interrupt else 0.05), 1
+            )
+        assert signal.getsignal(signal.SIGINT) == previous
+        if interrupt:
+            assert "skipped" in str(console.print.call_args).lower()
+        else:
+            assert any(r.levelname == "WARNING" and not r.exc_info and "timed out" in r.message for r in caplog.records)
+        assert len(workers) == 1 and workers[0].daemon
         agent._save_insights.assert_not_called()
     finally:
         release.set()
+    await asyncio.to_thread(workers[0].join, 1)
+    assert not workers[0].is_alive()
+    agent._save_insights.assert_not_called()
+
+
+def test_exit_timeout_setting(monkeypatch: pytest.MonkeyPatch) -> None:
+    from ai_assist.config import AiAssistConfig
+
+    key = "AI_ASSIST_EXIT_EXTRACTION_TIMEOUT"
+    monkeypatch.delenv(key, raising=False)
+    assert AiAssistConfig().exit_extraction_timeout == 15
+    monkeypatch.setenv(key, "2.5")
+    assert AiAssistConfig().exit_extraction_timeout == 2.5
+    for invalid in ("0", "-1", "inf", "nan"):
+        monkeypatch.setenv(key, invalid)
+        with pytest.raises(ValueError):
+            AiAssistConfig()

@@ -104,6 +104,13 @@ export AI_ASSIST_API_KEY='ollama'
 export AI_ASSIST_MODEL='<local-model>'
 export AI_ASSIST_ENABLE_CACHE='false'
 ```
+The vector search startup counts cover current knowledge graph versions eligible for embedding.
+Missing embeddings are generated on the first semantic search.
+
+On interactive exit, ai-assist waits up to 15 seconds for the model to extract new facts.
+Press Ctrl-C during that wait to skip extraction. Set `AI_ASSIST_EXIT_EXTRACTION_TIMEOUT`
+to a positive number of seconds to change the limit.
+
 Optional per-role overrides (`AI_ASSIST_SYNTHESIS_MODEL`, `AI_ASSIST_COMPACTION_MODEL`) and
 capability overrides for unknown models (`AI_ASSIST_MODEL_MAX_TOKENS`,
 `AI_ASSIST_MODEL_CONTEXT_WINDOW`) are documented in `.env.example`.
@@ -231,6 +238,10 @@ Logs are written to: `~/.ai-assist/logs/ai-assist-YYYY-MM-DD.log`
 
 ### Interactive Mode
 
+The assistant and AWL scripts share a temporary directory (`${tmpdir}` in AWL)
+for scratch files during the session. Its contents are deleted on exit.
+Ask the assistant to save anything you want to keep outside that directory.
+
 Chat with the assistant using a rich terminal interface:
 
 ```bash
@@ -281,7 +292,7 @@ uv run ai-assist
 - `/eval-stats` - Show evaluation metrics from query traces
 - `/cost [period]` - Show token cost summary (e.g. `/cost 7d`, `/cost 30d`)
 - `/plan <task>` - Plan a task before executing (explore → approve → execute)
-- `/mcp/restart <server>` - Restart an MCP server (picks up binary updates)
+- `/mcp/restart <server>` - Restart an MCP server (picks up binary updates). Startup and restart report counts after MCP discovery completes.
 - `/help` - Show help
 - `/exit` or `/quit` - Exit
 
@@ -403,6 +414,8 @@ You> /skill/install /path/to/my-skill@main
 #### Script Execution (Advanced)
 
 Skills can include executable scripts in a `scripts/` directory. **Script execution is disabled by default for security.**
+
+When disabled, skill instructions remain available, but the assistant is told to skip bundled scripts, including through the shell.
 
 **Enable script execution:**
 ```bash
@@ -1187,6 +1200,11 @@ Search priority: Tavily > Brave > Exa > Perplexity > SearXNG > DuckDuckGo. Fetch
 - `execute_command` - Execute bash commands with an optional `timeout` in seconds; omitted timeout is 30 seconds for unattended commands, unlimited for interactive commands, or the AWL task's `command_timeout`. Explicit timeouts work in both modes. The maximum is `AI_ASSIST_COMMAND_TIMEOUT_MAX` (900 seconds by default). A command that cannot fit in its AWL task's remaining `max_time` is rejected before starting. Output limits (`max_output_lines`, `from_end`, `max_line_chars`) replace `| head`, `| tail` and `| cut` without hiding the exit code, one-time hints steer output reduction and inline data transforms to native tools, and a pipeline whose last command succeeds while an earlier one failed is reported
 
 ### MCP Server Tools
+
+When an MCP server returns structured data, ai-assist uses it for answers,
+`jq` filters and reports. Text-only servers continue to work. Failed reads
+are excluded from the query cache, so asking the agent to retry within the
+same query reaches the server again. Repeated-call limits still apply.
 
 All tools from configured MCP servers are automatically available. Configure servers in `~/.ai-assist/mcp_servers.yaml`:
 

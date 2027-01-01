@@ -1451,24 +1451,25 @@ class KnowledgeGraph:
             results.append(entry)
         return results
 
-    def backfill_embeddings(self) -> int:
-        """Populate vector embeddings for entities that don't have them yet.
-
-        Skips NON_EMBEDDED_TYPES entities (high-frequency JSON blobs and
-        internal bookkeeping).  Called automatically at startup to migrate
-        pre-existing KG databases.
-
-        Returns:
-            Number of entities backfilled.
-        """
+    def _embedding_candidates_sql(self) -> str:
         placeholders = ",".join("?" for _ in self.NON_EMBEDDED_TYPES)
-        # placeholders derive from a constant (NON_EMBEDDED_TYPES), not user input
+        return (
+            " FROM entities e LEFT JOIN vec_embeddings v ON e.row_id = v.entity_id "
+            f"WHERE e.tx_to IS NULL AND e.entity_type NOT IN ({placeholders})"
+        )
+
+    def embedding_counts(self) -> tuple[int, int]:
+        """Return indexed and missing counts for eligible live versions."""
+        query = "SELECT COUNT(v.entity_id), COUNT(*)" + self._embedding_candidates_sql()  # nosec B608
+        indexed, total = self.conn.execute(query, self.NON_EMBEDDED_TYPES).fetchone()
+        return indexed, total - indexed
+
+    def backfill_embeddings(self) -> int:
+        """Populate missing embeddings on the first semantic search."""
         query = (
-            "SELECT e.row_id, e.id, e.entity_type, e.data, e.valid_from "  # nosec B608
-            "FROM entities e "
-            "LEFT JOIN vec_embeddings v ON e.row_id = v.entity_id "
-            "WHERE e.tx_to IS NULL AND v.entity_id IS NULL "
-            f"AND e.entity_type NOT IN ({placeholders})"
+            "SELECT e.row_id, e.id, e.entity_type, e.data, e.valid_from"  # nosec B608
+            + self._embedding_candidates_sql()
+            + " AND v.entity_id IS NULL"
         )
         cursor = self.conn.execute(query, self.NON_EMBEDDED_TYPES)
         count = 0

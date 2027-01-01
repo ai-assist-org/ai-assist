@@ -6,6 +6,7 @@ import logging
 import os
 import re
 import shlex
+import signal
 import sys
 import threading
 from collections.abc import Awaitable, Callable
@@ -27,7 +28,14 @@ from rich.text import Text
 from .agent import AiAssistAgent
 from .background_tasks import in_background_task
 from .commands import get_command_suggestion, is_valid_interactive_command
-from .config import EFFORT_SETTINGS, PROVIDERS, EffortSetting, _split_model_effort, get_config_dir
+from .config import (
+    DEFAULT_EXIT_EXTRACTION_TIMEOUT,
+    EFFORT_SETTINGS,
+    PROVIDERS,
+    EffortSetting,
+    _split_model_effort,
+    get_config_dir,
+)
 from .config_watcher import ConfigWatcher
 from .context import ConversationMemory, KnowledgeGraphContext
 from .escape_watcher import EscapeWatcher
@@ -881,7 +889,7 @@ async def _save_exit_learnings(
     memory: ConversationMemory,
     restored: list[dict[str, str]],
     console: Console,
-    timeout: float = 5.0,
+    timeout: float = DEFAULT_EXIT_EXTRACTION_TIMEOUT,
 ) -> None:
     exchanges = [
         ex
@@ -891,7 +899,7 @@ async def _save_exit_learnings(
     if not exchanges or not getattr(agent, "knowledge_graph", None):
         return
 
-    console.print("[dim]Saving learnings from this session...[/dim]")
+    console.print("[dim]Saving learnings from this session... (Ctrl-C to skip)[/dim]")
     try:
         client = client_for(agent, "compaction")
         model = agent._model_for("compaction")
@@ -910,13 +918,30 @@ async def _save_exit_learnings(
 
         # asyncio.run joins default executor threads even after a timeout.
         # Only the pure model request can outlive this wait, never a graph write.
-        threading.Thread(target=extract, daemon=True, name="exit-extraction").start()
-        facts = await asyncio.wait_for(asyncio.wrap_future(result), timeout)
+        loop = asyncio.get_running_loop()
+        pending = asyncio.wrap_future(result)
+        main_thread = threading.current_thread() is threading.main_thread()
+        if main_thread:
+            previous = signal.signal(signal.SIGINT, lambda *_: loop.call_soon_threadsafe(pending.cancel))
+        try:
+            threading.Thread(target=extract, daemon=True, name="exit-extraction").start()
+            done, _ = await asyncio.wait({pending}, timeout=timeout)
+        finally:
+            if main_thread:
+                signal.signal(signal.SIGINT, previous)
+            if not pending.done():
+                pending.cancel()
+
+        if not done:
+            logger.warning("Exit extraction timed out after %g seconds", timeout)
+            console.print("[yellow]Skipped saving new learnings because the model timed out.[/yellow]")
+            return
+        if pending.cancelled():
+            console.print("[yellow]Skipped saving new learnings.[/yellow]")
+            return
+        facts = pending.result()
         if facts:
             await asyncio.to_thread(agent._save_insights, facts, "exit_extraction")
-    except TimeoutError:
-        logger.exception("Exit extraction timed out")
-        console.print("[yellow]Skipped saving new learnings because the model timed out.[/yellow]")
     except Exception:
         logger.exception("Fact extraction on exit failed")
 
@@ -1699,7 +1724,7 @@ async def tui_interactive_mode(agent: AiAssistAgent, state_manager: StateManager
             except Exception as e:
                 console.print(f"[red]Error: {e}[/red]\n")
     finally:
-        await _save_exit_learnings(agent, conversation_memory, restored, console)
+        await _save_exit_learnings(agent, conversation_memory, restored, console, agent.config.exit_extraction_timeout)
 
         # Cancel background tasks on exit
         cancelled = await bg_manager.cancel_all()

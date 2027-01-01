@@ -239,7 +239,8 @@ async def test_restart_mcp_server():
     agent._server_tasks = [mock_task]
 
     # Mock _run_server to simulate a successful reconnection
-    async def fake_run_server(name, cfg):
+    async def fake_run_server(name: str, cfg: object, ready: asyncio.Event) -> None:
+        ready.set()
         agent.sessions[name] = MagicMock()
         agent.available_tools.append({"name": "test-server__new_tool", "_server": name})
 
@@ -441,3 +442,49 @@ async def test_run_server_stops_retry_on_cancel():
         await task
 
     assert "test-server" not in agent.sessions
+
+
+@pytest.mark.parametrize("restart", [False, True])
+async def test_mcp_counts_wait_for_discovery(restart: bool) -> None:
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+
+    from ai_assist.agent import AiAssistAgent
+    from ai_assist.config import AiAssistConfig, MCPServerConfig
+
+    config = AiAssistConfig(mcp_servers={"slow": MCPServerConfig(command="slow", enabled=True)})
+    with patch("ai_assist.agent.Anthropic"):
+        agent = AiAssistAgent(config)
+    agent.plugins_manager = MagicMock(plugin_mcp_servers={})
+    agent.skills_manager = MagicMock()
+    agent._connection_transport = MagicMock(return_value=nullcontext((MagicMock(), MagicMock())))
+    session = AsyncMock()
+    session.list_tools.return_value = SimpleNamespace(
+        tools=[SimpleNamespace(name="one", description="", input_schema={})]
+    )
+    session.list_prompts.return_value = SimpleNamespace(prompts=[SimpleNamespace(name="p", description="")])
+    session.list_resources.return_value = SimpleNamespace(resources=[SimpleNamespace(uri="x", description="")])
+    pending = asyncio.Event()
+    release = asyncio.Event()
+
+    async def templates() -> SimpleNamespace:
+        pending.set()
+        await release.wait()
+        return SimpleNamespace(resource_templates=[])
+
+    session.list_resource_templates.side_effect = templates
+    with patch("ai_assist.agent.ClientSession") as client, patch("ai_assist.agent.console_print") as output:
+        client.return_value.__aenter__.return_value = session
+        task = asyncio.create_task(agent.restart_mcp_server("slow") if restart else agent.connect_to_servers())
+        try:
+            await asyncio.wait_for(pending.wait(), 2)
+            assert agent.sessions["slow"] is session
+            assert not (await asyncio.wait({task}, timeout=0.6))[0]
+            release.set()
+            await asyncio.wait_for(task, 2)
+            assert "1 tools, 1 prompts, 1 resources" in str(output.call_args_list)
+        finally:
+            task.cancel()
+            for server in agent._server_tasks:
+                server.cancel()
+            await asyncio.gather(task, *agent._server_tasks, return_exceptions=True)

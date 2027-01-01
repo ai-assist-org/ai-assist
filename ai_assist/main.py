@@ -218,6 +218,9 @@ def should_use_tui():
 
 async def interactive_mode(agent: AiAssistAgent, state_manager: StateManager, use_tui: bool | None = None):
     """Run in interactive mode with TUI or basic fallback"""
+    from .awl_executor import allow_session_tmpdir
+
+    allow_session_tmpdir(agent)
     if use_tui is None:
         use_tui = should_use_tui()
 

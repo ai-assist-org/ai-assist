@@ -477,12 +477,18 @@ context). Each holds an agent back-reference and reads collaborators live;
 `AiAssistAgent` keeps thin delegating wrappers for the names tests and other
 modules use.
 
+MCP calls and report collection use `mcp_result_text` to serialize
+`structuredContent` when present. An exact `{"result": "<text>"}` mirror
+retains its original text. For `isError`, the server's text takes priority
+and structured data supplies details when text is absent.
+
 **Result redirection**: every tool accepts `__save_to_file`,
 `__write_to_report`, `__append_to_report`, `__collect_to_report` (auto-paginate
 and collect, needs server pagination config) and `__jq_filter` (runs first).
 
 **Dedup and loop detection** (`_execute_tools_concurrently` in `agent.py`):
-identical calls (name + args) within a query are served from a result cache; a
+successful reads are cached by name and arguments within a query. Failed
+reads can be retried, including transport and MCP protocol failures. A
 signature repeated ≥3× in the last 5 triggers loop detection (first offense
 nudges, a second aborts). **Poll-safe tools** — async status checks expected to
 be called repeatedly — are exempt: list fnmatch patterns in

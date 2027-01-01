@@ -406,7 +406,8 @@ exit 1
 
 def test_system_prompt_lists_skill_without_script_details(skills_manager_with_skill):
     """Test that system prompt lists skill with script names for tool selection guidance"""
-    result = skills_manager_with_skill.get_system_prompt_section()
+    result = skills_manager_with_skill.get_system_prompt_section(script_execution_enabled=True)
+    assert "internal__execute_skill_script" in result
 
     # Should list the skill with its script names
     assert "test-skill" in result
@@ -536,3 +537,13 @@ async def test_script_reading_stdin_gets_end_of_input(skills_manager_with_skill)
 
     assert "done reading" in result
     assert elapsed < 5
+
+
+def test_disabled_script_prompt_keeps_skill_help(skills_manager_with_skill: SkillsManager) -> None:
+    prompt = skills_manager_with_skill.get_system_prompt_section()
+    assert "test-skill" in prompt
+    assert "introspection__get_skill_help" in prompt
+    assert "hello.sh" not in prompt
+    assert "execute_skill_script" not in prompt
+    assert "execute_command" not in prompt
+    assert "disabled" in prompt
