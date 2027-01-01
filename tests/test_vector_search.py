@@ -142,3 +142,16 @@ def test_backfill_embeddings_for_pre_migration_data(kg):
     results = kg.semantic_search("database migration rollback")
     assert len(results) >= 1
     assert results[0]["entity_id"] == "old-entity"
+
+
+def test_embedding_counts_only_live_eligible_versions(kg: KnowledgeGraph) -> None:
+    kg.insert_knowledge("lesson_learned", "indexed", "Store embeddings by version")
+    now = datetime.now().isoformat()
+    for kind in ("lesson_learned", "tool_result", "skill_performance"):
+        kg.conn.execute(
+            "INSERT INTO entities (id, entity_type, valid_from, tx_from, data, row_id) VALUES (?, ?, ?, ?, ?, ?)",
+            (kind, kind, now, now, "{}", f"{kind}-row"),
+        )
+    assert kg.embedding_counts() == (1, 1)
+    kg.conn.execute("UPDATE entities SET tx_to = ? WHERE id = 'lesson_learned'", (now,))
+    assert kg.embedding_counts() == (1, 0)

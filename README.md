@@ -104,6 +104,9 @@ export AI_ASSIST_API_KEY='ollama'
 export AI_ASSIST_MODEL='<local-model>'
 export AI_ASSIST_ENABLE_CACHE='false'
 ```
+The vector search startup counts cover current knowledge graph versions eligible for embedding.
+Missing embeddings are generated on the first semantic search.
+
 On interactive exit, ai-assist waits up to 15 seconds for the model to extract new facts.
 Press Ctrl-C during that wait to skip extraction. Set `AI_ASSIST_EXIT_EXTRACTION_TIMEOUT`
 to a positive number of seconds to change the limit.
