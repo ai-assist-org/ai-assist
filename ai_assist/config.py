@@ -399,6 +399,9 @@ def _default_provider() -> ProviderName:
 SCREENSHOT_APPROVALS = "allowed_screenshot_origins.txt"
 
 
+DEFAULT_EXIT_EXTRACTION_TIMEOUT = 15.0
+
+
 class AiAssistConfig(BaseModel):
     """Main ai-assist configuration"""
 
@@ -495,6 +498,14 @@ class AiAssistConfig(BaseModel):
     synthesis_model: str | None = Field(default_factory=lambda: _env_role_model("AI_ASSIST_SYNTHESIS_MODEL"))
     synthesis_effort: EffortSetting | None = Field(
         default_factory=lambda: _env_role_effort("AI_ASSIST_SYNTHESIS_MODEL")
+    )
+    exit_extraction_timeout: float = Field(
+        default_factory=lambda: float(
+            os.getenv("AI_ASSIST_EXIT_EXTRACTION_TIMEOUT", str(DEFAULT_EXIT_EXTRACTION_TIMEOUT))
+        ),
+        gt=0,
+        allow_inf_nan=False,
+        validate_default=True,
     )
     compaction_model: str | None = Field(default_factory=lambda: _env_role_model("AI_ASSIST_COMPACTION_MODEL"))
     compaction_effort: EffortSetting | None = Field(
