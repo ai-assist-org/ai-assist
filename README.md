@@ -281,7 +281,7 @@ uv run ai-assist
 - `/eval-stats` - Show evaluation metrics from query traces
 - `/cost [period]` - Show token cost summary (e.g. `/cost 7d`, `/cost 30d`)
 - `/plan <task>` - Plan a task before executing (explore → approve → execute)
-- `/mcp/restart <server>` - Restart an MCP server (picks up binary updates)
+- `/mcp/restart <server>` - Restart an MCP server (picks up binary updates). Startup and restart report counts after MCP discovery completes.
 - `/help` - Show help
 - `/exit` or `/quit` - Exit
 

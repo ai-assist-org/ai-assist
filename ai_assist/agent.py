@@ -729,27 +729,8 @@ class AiAssistAgent:
 
         for server_name, server_config in self.config.mcp_servers.items():
             try:
-                if not self._may_connect_server(server_name, server_config):
-                    continue
-                task = asyncio.create_task(self._run_server(server_name, server_config), name=f"mcp_{server_name}")
-                self._server_tasks.append(task)
-                self._mcp_connection_status[server_name] = "connecting"
-
-                # Wait for server initialization (up to 5 seconds)
-                for _ in range(20):  # Wait up to 10 seconds
-                    await asyncio.sleep(0.5)
-                    if server_name in self.sessions:
-                        tool_count = len([t for t in self.available_tools if t["_server"] == server_name])
-                        prompt_count = len(self.available_prompts.get(server_name, {}))
-                        resource_count = len(self.available_resources.get(server_name, []))
-                        parts = [f"✓ Connected to {server_name} MCP server with {tool_count} tools"]
-                        if prompt_count:
-                            parts.append(f"{prompt_count} prompts")
-                        if resource_count:
-                            parts.append(f"{resource_count} resources")
-                        console_print(", ".join(parts))
-                        break
-                # No warning if not connected yet - it may still connect later
+                if await self._connect_server(server_name, server_config, timeout=10):
+                    self._print_server_counts(server_name, f"✓ Connected to {server_name} MCP server")
 
             except Exception as e:
                 logger.exception("Failed to connect to %s: %s", server_name, e)
@@ -978,7 +959,7 @@ class AiAssistAgent:
             self.pending_tool_changes.pop(name, None)
         return len(accepted)
 
-    async def _run_server(self, name: str, config: MCPServerConfig):
+    async def _run_server(self, name: str, config: MCPServerConfig, ready: asyncio.Event | None = None) -> None:
         """Run an MCP server connection with automatic retry on failure"""
         backoff = 5
         while True:
@@ -1117,6 +1098,8 @@ class AiAssistAgent:
                         except Exception:
                             pass
 
+                        if ready is not None:
+                            ready.set()
                         backoff = 5
                         # Keep the connection alive by waiting indefinitely
                         await asyncio.Event().wait()
@@ -1126,6 +1109,8 @@ class AiAssistAgent:
                 break
             except Exception:
                 logger.exception("[%s] MCP connection error, reconnecting in %ds", name, backoff)
+                if ready is not None:
+                    ready.clear()
                 self.sessions.pop(name, None)
                 self.available_tools = [t for t in self.available_tools if t.get("_server") != name]
                 self.available_prompts.pop(name, None)
@@ -1186,18 +1171,28 @@ class AiAssistAgent:
             lease.release()
         self._mcp_connection_status.pop(name, None)
 
-    async def _connect_server(self, name: str, config) -> bool:
-        """Connect a single MCP server and wait for initialization (up to 5s)"""
+    async def _connect_server(self, name: str, config: MCPServerConfig, *, timeout: float = 5) -> bool:
         if not self._may_connect_server(name, config):
             return False
-        task = asyncio.create_task(self._run_server(name, config), name=f"mcp_{name}")
+        ready = asyncio.Event()
+        task = asyncio.create_task(self._run_server(name, config, ready), name=f"mcp_{name}")
         self._server_tasks.append(task)
         self._mcp_connection_status[name] = "connecting"
-        for _ in range(10):
-            await asyncio.sleep(0.5)
-            if name in self.sessions:
-                return True
-        return False
+        try:
+            await asyncio.wait_for(ready.wait(), timeout)
+        except TimeoutError:
+            logger.exception("MCP discovery for %s still pending after %s seconds", name, timeout)
+            return False
+        return ready.is_set()
+
+    def _print_server_counts(self, name: str, prefix: str) -> None:
+        tool_count = sum(t.get("_server") == name for t in self.available_tools)
+        parts = [f"{prefix} with {tool_count} tools"]
+        if prompts := self.available_prompts.get(name):
+            parts.append(f"{len(prompts)} prompts")
+        if resources := self.available_resources.get(name):
+            parts.append(f"{len(resources)} resources")
+        console_print(", ".join(parts))
 
     async def restart_mcp_server(self, name: str):
         """Restart a single MCP server to pick up binary updates"""
@@ -1206,15 +1201,7 @@ class AiAssistAgent:
         self._disconnect_server(name)
         connected = await self._connect_server(name, self.config.mcp_servers[name])
         if connected:
-            tool_count = len([t for t in self.available_tools if t.get("_server") == name])
-            prompt_count = len(self.available_prompts.get(name, {}))
-            resource_count = len(self.available_resources.get(name, []))
-            parts = [f"✓ Reconnected {name} with {tool_count} tools"]
-            if prompt_count:
-                parts.append(f"{prompt_count} prompts")
-            if resource_count:
-                parts.append(f"{resource_count} resources")
-            console_print(f"  {', '.join(parts)}")
+            self._print_server_counts(name, f"  ✓ Reconnected {name}")
         else:
             logger.warning("%s did not initialize within timeout", name)
 
@@ -1254,12 +1241,7 @@ class AiAssistAgent:
             console_print(f"  Connecting {name}...")
             connected = await self._connect_server(name, new_servers[name])
             if connected:
-                tool_count = len([t for t in self.available_tools if t.get("_server") == name])
-                resource_count = len(self.available_resources.get(name, []))
-                parts = [f"✓ Connected with {tool_count} tools"]
-                if resource_count:
-                    parts.append(f"{resource_count} resources")
-                console_print(f"    {', '.join(parts)}")
+                self._print_server_counts(name, "    ✓ Connected")
 
         # Reconnect modified servers (simple: disconnect + connect)
         common = old_names & new_names
@@ -1273,15 +1255,7 @@ class AiAssistAgent:
                 self._disconnect_server(name)
                 connected = await self._connect_server(name, new_servers[name])
                 if connected:
-                    tool_count = len([t for t in self.available_tools if t.get("_server") == name])
-                    prompt_count = len(self.available_prompts.get(name, {}))
-                    resource_count = len(self.available_resources.get(name, []))
-                    parts = [f"✓ Reconnected with {tool_count} tools"]
-                    if prompt_count:
-                        parts.append(f"{prompt_count} prompts")
-                    if resource_count:
-                        parts.append(f"{resource_count} resources")
-                    console_print(f"    {', '.join(parts)}")
+                    self._print_server_counts(name, "    ✓ Reconnected")
 
         # Update config
         self.config.mcp_servers = new_servers

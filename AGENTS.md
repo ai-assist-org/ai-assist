@@ -88,6 +88,7 @@ The full tree is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#code-map).
 - Interpret recurring schedule times and weekdays in the optional trigger timezone. Keep unzoned schedules local.
 - Keep inbox claims atomic and event tools uncached. Acknowledge exit controls only after the AWL event loop unwinds.
 
+- Report MCP counts only after discovery completes. Keep sessions available to listeners during discovery.
 - Keep failed MCP reads out of the result cache. Use the same structured result handling for direct calls and report collection.
 - MCP tools are named `server_name__tool_name`.
 - A proxied `introspection__call_tool` call must be unwrapped before caching,
