@@ -60,7 +60,7 @@ def get_session_tmpdir() -> str:
     return _get_session_tmpdir()
 
 
-def _allow_session_tmpdir(agent: object) -> None:
+def allow_session_tmpdir(agent: object) -> None:
     """Whitelist the session tmpdir for the agent's filesystem/json tools.
 
     The result router auto-saves large tool outputs into the session tmpdir
@@ -287,7 +287,7 @@ async def run_awl_script(
     """
     from .awl_ast import GoalNode
 
-    _allow_session_tmpdir(agent)
+    allow_session_tmpdir(agent)
 
     workflow, _awl_path = load_awl_workflow(prompt)
     merged = _merge_all_variables(variables, _awl_path)

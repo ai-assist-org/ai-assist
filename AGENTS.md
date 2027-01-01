@@ -72,6 +72,7 @@ The full tree is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#code-map).
 ### Prompt cache and cost
 
 - Count embeddings by live version (`row_id`) using backfill eligibility rules.
+- Share the session temporary directory with AWL in both interactive modes. Keep cleanup in the CLI.
 - Bound exit extraction only during the model wait. Discard late results before any graph write.
 - The system prompt must be byte-identical across queries. The clock, recent
   notifications and KG context go on the **current user turn**; breakpoints go

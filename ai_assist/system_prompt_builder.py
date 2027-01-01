@@ -99,6 +99,17 @@ class SystemPromptBuilder:
         if skills_section:
             prompt += f"\n\n{skills_section}"
 
+        if agent.interactive_mode:
+            from pathlib import Path
+
+            from .awl_executor import get_session_tmpdir
+
+            prompt += (
+                "\n\n# Temporary files\n\n"
+                f"Use {Path(get_session_tmpdir()).resolve()} for scratch files and intermediate results. "
+                "This directory is shared with AWL and deleted on exit. Save deliverables elsewhere."
+            )
+
         # Add planning guidance
         prompt += "\n\n# Planning\n\n"
         prompt += (

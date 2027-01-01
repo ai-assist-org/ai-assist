@@ -238,6 +238,10 @@ Logs are written to: `~/.ai-assist/logs/ai-assist-YYYY-MM-DD.log`
 
 ### Interactive Mode
 
+The assistant and AWL scripts share a temporary directory (`${tmpdir}` in AWL)
+for scratch files during the session. Its contents are deleted on exit.
+Ask the assistant to save anything you want to keep outside that directory.
+
 Chat with the assistant using a rich terminal interface:
 
 ```bash

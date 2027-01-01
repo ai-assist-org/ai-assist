@@ -317,3 +317,37 @@ class TestSystemPromptToolGuidance:
         assert "Source Citation" in prompt
         assert "reference" in prompt.lower()
         assert "general knowledge" in prompt.lower()
+
+
+@pytest.mark.parametrize("use_tui", [True, False])
+async def test_interactive_session_tmpdir(monkeypatch: pytest.MonkeyPatch, use_tui: bool) -> None:
+    from pathlib import Path
+    from unittest.mock import AsyncMock, MagicMock
+
+    from ai_assist import awl_executor, main
+
+    monkeypatch.setattr(awl_executor, "_session_tmpdir", None)
+    agent = AiAssistAgent(AiAssistConfig(anthropic_api_key="test-key", mcp_servers={}))
+    directory = Path(awl_executor.init_session_tmpdir()).resolve()
+    try:
+        assert str(directory) not in _prompt_text(agent._build_system_prompt())
+        target = (
+            "ai_assist.tui_interactive.tui_interactive_mode" if use_tui else "ai_assist.main.basic_interactive_mode"
+        )
+        monkeypatch.setattr(target, AsyncMock())
+        await main.interactive_mode(agent, MagicMock(), use_tui=use_tui)
+        agent.interactive_mode = True
+        assert directory in agent.filesystem_tools.allowed_paths
+        prompt = _prompt_text(agent._build_system_prompt())
+        assert str(directory) in prompt
+        assert prompt == _prompt_text(agent._build_system_prompt())
+        scratch = directory / "scratch.txt"
+        confirm = AsyncMock(return_value=False)
+        agent.filesystem_tools.confirmation_callback = confirm
+        agent.filesystem_tools.path_confirmation_callback = confirm
+        await agent.filesystem_tools._write_file({"path": str(scratch), "content": "temporary"})
+        assert "temporary" in await agent.filesystem_tools._read_file({"path": str(scratch)})
+        confirm.assert_not_awaited()
+    finally:
+        awl_executor.cleanup_session_tmpdir()
+    assert not directory.exists()
